@@ -74,7 +74,7 @@ export function createApp(
         const space = url.searchParams.get('space')
         if (space !== 'demo' && space !== 'personal') throw new Invalid('Выберите профиль')
         const input = req.method === 'POST' ? await body(req) : undefined
-        return json(200, await execute(db, date(), space, input))
+        return json(200, await execute(db, date(), space, input, req.headers['idempotency-key']))
       }
       const file = route === '/' ? 'index.html' : route.slice(1)
       if (

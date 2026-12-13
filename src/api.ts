@@ -1,0 +1,46 @@
+import type { Action, Space, StateResponse } from '../shared/model.js'
+import { phoneKey } from './session.js'
+
+export type Write = { action: Action; id: string }
+export class ConnectionError extends Error {}
+
+export function requestId() {
+  // randomUUID is unavailable on the phone's plain HTTP LAN connection.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+    n.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
+export async function request(space: Space, write?: Write): Promise<StateResponse> {
+  const headers: Record<string, string> = {}
+  if (phoneKey) headers.authorization = 'Bearer ' + phoneKey
+  if (write) {
+    headers['Content-Type'] = 'application/json'
+    headers['Idempotency-Key'] = write.id
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+  let response: Response
+  let result: StateResponse & { error?: string }
+  try {
+    response = await fetch('/api/state?space=' + space, {
+      method: write ? 'POST' : 'GET',
+      headers,
+      signal: controller.signal,
+      body: write ? JSON.stringify(write.action) : undefined,
+    })
+    result = await response.json()
+  } catch {
+    throw new ConnectionError(
+      !write
+        ? 'Сервер недоступен. Проверьте Wi-Fi и соединение с компьютером.'
+        : ['create', 'edit', 'draft', 'rename'].includes(write.action.type)
+          ? 'Нет ответа от Mac. Проверьте Wi-Fi и повторите сохранение.'
+          : 'Нет ответа от Mac. Проверьте Wi-Fi.',
+    )
+  } finally {
+    clearTimeout(timer)
+  }
+  if (!response.ok) throw new Error(result.error || 'Не удалось загрузить данные')
+  return result
+}

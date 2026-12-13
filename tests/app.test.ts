@@ -303,3 +303,40 @@ test('Перезапуск сохраняет данные на диске', asy
   await initialize(db, today)
   assert.deepEqual(await act(), snapshot)
 })
+
+test('Повтор запроса после обрыва связи не создаёт копию и не затирает более поздние изменения', async () => {
+  const key = 'a'.repeat(32)
+  const create = { type: 'create', plan: { ...plan, title: 'Вечерняя прогулка' } }
+  const send = () => execute(db, today, 'personal', create, key)
+  const count = (await act()).items.length
+  await assert.rejects(execute(db, today, 'personal', create, 'abc'), Invalid)
+  // A transaction that failed after reservation must leave the key available.
+  await assert.rejects(
+    execute(db, today, 'personal', { type: 'join', challenge: 'missing' }, key),
+    Invalid,
+  )
+  const pair = await Promise.all([send(), send()])
+  assert.equal(pair.filter((r) => r.replayed).length, 1)
+  assert.ok(pair.every((r) => r.items.length === count + 1))
+  const id = pair[0].items.at(-1)!.id
+  const edit = { type: 'edit', id, plan: { ...plan, title: 'Прогулка в парке' } }
+  await act(edit)
+  await assert.rejects(execute(db, today, 'personal', edit, key), Invalid)
+  assert.ok(!(await execute(db, today, 'demo', create, key)).replayed)
+  const mark = { type: 'mark', id, date: today, done: true }
+  const markKey = 'b'.repeat(32)
+  await execute(db, today, 'personal', mark, markKey)
+  await act({ ...mark, done: false })
+  await db.close()
+  db = await connect(dir)
+  await initialize(db, today)
+  const after = await send()
+  assert.ok(after.replayed)
+  assert.equal(after.items.length, count + 1)
+  assert.equal(after.items.at(-1)!.title, edit.plan.title)
+  const delayed = await execute(db, today, 'personal', mark, markKey)
+  assert.ok(delayed.replayed)
+  assert.equal(delayed.items.at(-1)!.log.length, 0)
+  const separate = await execute(db, today, 'personal', create, 'c'.repeat(32))
+  assert.equal(separate.items.length, count + 2)
+})

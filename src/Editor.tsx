@@ -11,12 +11,15 @@ import {
   type ChallengeSpec,
 } from '../shared/model.js'
 import { Icon, iconTitle, Tabs } from './ui.js'
+import { requestId } from './api.js'
 
 type EditorProps = { date: string; busy: boolean } & (
-  | { mode: 'plan'; item?: Item; kind: Plan['kind']; save: (p: Plan) => void }
-  | { mode: 'challenge'; draft?: ChallengeSpec; save: (c: ChallengeSpec) => void }
+  | { mode: 'plan'; item?: Item; kind: Plan['kind']; save: (p: Plan, id: string) => void }
+  | { mode: 'challenge'; draft?: ChallengeSpec; save: (c: ChallengeSpec, id: string) => void }
 )
 export function Editor(props: EditorProps) {
+  // Resubmitting this form after a lost response must not create another copy.
+  const [id] = useState(requestId)
   const { date, busy } = props
   const challenge = props.mode === 'challenge'
   const item = !challenge ? props.item : undefined
@@ -65,12 +68,15 @@ export function Editor(props: EditorProps) {
         if (habit && !plan.days.length) return setError('Выберите хотя бы один день недели')
         const cleaned = { ...plan, title: plan.title.trim(), days: habit ? plan.days : [] }
         if (challenge)
-          props.save({
-            plan: cleaned,
-            description: description.trim(),
-            target: habit ? Number(target) : 1,
-          })
-        else props.save(cleaned)
+          props.save(
+            {
+              plan: cleaned,
+              description: description.trim(),
+              target: habit ? Number(target) : 1,
+            },
+            id,
+          )
+        else props.save(cleaned, id)
       }}
     >
       {!item && (

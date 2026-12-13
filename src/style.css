@@ -988,7 +988,6 @@ input::-webkit-date-and-time-value {
   box-shadow: 0 6px 14px #00261926;
   pointer-events: none;
 }
-.alert,
 [role='alert'] {
   display: flex;
   justify-content: space-between;
@@ -999,6 +998,39 @@ input::-webkit-date-and-time-value {
   color: #973929;
   background: #fff0eb;
   margin: 0 0 12px;
+}
+.alert {
+  z-index: 6;
+  padding: 10px 6px 10px 14px;
+  font-size: 14px;
+  font-weight: 625;
+  gap: 6px;
+  box-shadow: 0 4px 18px #5220141a;
+  border: 1px solid #f4d0c8;
+}
+main > .alert {
+  position: fixed;
+  top: calc(var(--safe-top) + 10px);
+  inset-inline: 12px;
+  margin: auto;
+  max-width: 580px;
+}
+.sheet > .alert {
+  position: sticky;
+  top: 8px;
+}
+.alert .dismiss {
+  flex: none;
+  width: 40px;
+  height: 44px;
+  border-radius: 12px;
+}
+.alert .retry {
+  color: #842e20;
+  background: #fff;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
 }
 @media (max-width: 365px) {
   :root {

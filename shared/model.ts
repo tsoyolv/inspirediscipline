@@ -66,6 +66,8 @@ export interface State {
 export interface StateResponse extends State {
   /** Points changed by this mark request only. A repeated request changes nothing. */
   markDelta?: number
+  /** This particular request was committed earlier. The response is the current state. */
+  replayed?: boolean
 }
 export interface ChallengeSpec {
   plan: Plan

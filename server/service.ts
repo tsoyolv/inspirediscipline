@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   areas,
   catalog,
@@ -222,12 +222,34 @@ export async function execute(
   today: string,
   space: Space,
   body?: unknown,
+  requestId?: unknown,
 ): Promise<StateResponse> {
   return db.transaction(async (q) => {
     const before = await read(q, space, today)
     if (body === undefined) return before
     const action = schema.safeParse(body)
     if (!action.success) throw new Invalid('Проверьте название, дату, время и дни недели')
+    if (requestId !== undefined) {
+      if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId))
+        throw new Invalid('Некорректный идентификатор запроса')
+      // Commit the receipt and the change together. Never store a second copy of the user's plan.
+      const digest = createHash('sha256').update(JSON.stringify(action.data)).digest('hex')
+      const saved = await q(
+        'INSERT INTO yd_requests (owner,id,digest) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id',
+        [space, requestId, digest],
+      )
+      if (!saved.length) {
+        const [original] = await q('SELECT digest FROM yd_requests WHERE owner=$1 AND id=$2', [
+          space,
+          requestId,
+        ])
+        if (original.digest !== digest)
+          throw new Invalid(
+            'Предыдущая версия уже сохранена. Откройте её в списке, чтобы внести изменения.',
+          )
+        return { ...before, replayed: true }
+      }
+    }
     const markDelta = await apply(q, before, action.data)
     if (markDelta === 0) return { ...before, markDelta }
     const after = await read(q, space, today)

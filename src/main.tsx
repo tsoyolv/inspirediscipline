@@ -22,14 +22,14 @@ import {
   type LocalChallenge,
   type Space,
   type State,
-  type StateResponse,
 } from '../shared/model.js'
 import { Dashboard, Library } from './Dashboard.js'
 import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import { formatDay, Sheet } from './ui.js'
-import { initialSpace, local, phoneKey, rememberSpace } from './session.js'
+import { initialSpace, local, rememberSpace } from './session.js'
+import { ConnectionError, request, requestId, type Write } from './api.js'
 import '@fontsource-variable/manrope'
 import './style.css'
 
@@ -42,28 +42,14 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-async function request(space: Space, action?: Action): Promise<StateResponse> {
-  const headers: Record<string, string> = {}
-  if (phoneKey) headers.authorization = 'Bearer ' + phoneKey
-  if (action) headers['Content-Type'] = 'application/json'
-  const response = await fetch('/api/state?space=' + space, {
-    method: action ? 'POST' : 'GET',
-    headers,
-    body: action ? JSON.stringify(action) : undefined,
-  }).catch(() => {
-    throw new Error('Сервер недоступен. Проверьте Wi-Fi и соединение с компьютером.')
-  })
-  const result = await response.json()
-  if (!response.ok) throw new Error(result.error || 'Не удалось загрузить данные')
-  return result
-}
+type Failure = { message: string; refresh?: boolean; retry?: Write }
 
 function App() {
   const [state, setState] = useState<State>()
   const [date, setDate] = useState(istanbulDate())
   const [page, setPage] = useState<Page>('day')
-  const [modal, setModal] = useState<Modal>()
-  const [error, setError] = useState('')
+  const [modal, showModal] = useState<Modal>()
+  const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ message: string; mark?: Mark }>()
   const updating = useRef(false)
@@ -76,7 +62,13 @@ function App() {
   function notify(message: string, mark?: Mark) {
     setToast({ message, mark })
   }
+  function setModal(next?: Modal) {
+    if (next && updating.current) return
+    setError(undefined)
+    showModal(next)
+  }
   function navigate(next: Page) {
+    setError(undefined)
     setPage(next)
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
@@ -115,7 +107,16 @@ function App() {
       const current = await request(next)
       if (sequence.current !== id) return
       showState(current, switching)
-      setError('')
+      // A successful background read does not confirm a failed save.
+      setError((prev) => {
+        if (prev?.refresh) return undefined
+        const action = prev?.retry?.action
+        if (action?.type === 'mark') {
+          const item = current.items.find((i) => i.id === action.id)
+          if (item && done(item, action.date) === action.done) return undefined
+        }
+        return prev
+      })
       if (switching) {
         space.current = next
         rememberSpace(next)
@@ -123,7 +124,10 @@ function App() {
         navigate('day')
       }
     } catch (e) {
-      if (sequence.current === id) setError((e as Error).message)
+      if (sequence.current === id) {
+        const failure = { message: (e as Error).message, refresh: !switching }
+        setError((prev) => (prev && !prev.refresh && !switching ? prev : failure))
+      }
     } finally {
       if (switching) finishUpdate()
     }
@@ -142,6 +146,7 @@ function App() {
     }
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
     // The usual poll covers suspended phones and slightly skewed device clocks.
     let midnight: number
     const scheduleMidnight = () => {
@@ -157,6 +162,7 @@ function App() {
       clearInterval(timer)
       clearTimeout(midnight)
       window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [])
@@ -165,14 +171,16 @@ function App() {
     const timer = setTimeout(() => setToast(undefined), 1700)
     return () => clearTimeout(timer)
   }, [toast])
-  async function act(a: Action) {
+  async function act(a: Action, id = requestId()) {
     if (updating.current) return
     updating.current = true
     sequence.current++
     setBusy(true)
-    setError('')
+    setError(undefined)
+    setToast(undefined)
+    const write = { action: a, id }
     try {
-      const { markDelta, ...next } = await request(space.current, a)
+      const { markDelta, replayed, ...next } = await request(space.current, write)
       showState(next)
       setModal(undefined)
       if (markDelta !== 0) changes.current?.postMessage(next.space)
@@ -208,8 +216,13 @@ function App() {
         if (a.done) notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', a)
         else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', a)
       }
+      if (replayed) notify('Уже сохранено')
     } catch (e) {
-      setError((e as Error).message)
+      const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
+      setError({
+        message: (e as Error).message,
+        retry: !form && e instanceof ConnectionError ? write : undefined,
+      })
     } finally {
       finishUpdate()
     }
@@ -218,7 +231,7 @@ function App() {
     return (
       <div className="loading">
         <img src="/mark.svg" width={52} alt="" />
-        <h2>{error || 'Дисциплина'}</h2>
+        <h2>{error?.message || 'Дисциплина'}</h2>
         {error && (
           <button className="primary" onClick={() => load()}>
             Повторить
@@ -272,18 +285,21 @@ function App() {
       </button>
     )
   }
+  const retry = error?.retry
   const alert = error && (
     <div className="alert" role="alert">
-      {error}
-      <button aria-label="Скрыть ошибку" onClick={() => setError('')}>
+      <span>{error.message}</span>
+      {retry && (
+        <button className="retry" onClick={() => act(retry.action, retry.id)}>
+          Повторить
+        </button>
+      )}
+      <button className="dismiss" aria-label="Скрыть ошибку" onClick={() => setError(undefined)}>
         <X size={18} />
       </button>
     </div>
   )
-  const close = () => {
-    setError('')
-    setModal(undefined)
-  }
+  const close = () => setModal(undefined)
   const dialogTitle =
     modal?.type === 'challenge'
       ? modal.draft
@@ -433,7 +449,9 @@ function App() {
               kind={modal.kind}
               date={day ? date : state.today}
               busy={busy}
-              save={(plan) => act(item ? { type: 'edit', id: item.id, plan } : { type: 'create', plan })}
+              save={(plan, id) =>
+                act(item ? { type: 'edit', id: item.id, plan } : { type: 'create', plan }, id)
+              }
             />
           )}
           {modal.type === 'challenge' && (
@@ -442,14 +460,17 @@ function App() {
               date={state.today}
               busy={busy}
               draft={modal.draft}
-              save={(spec) =>
-                act({
-                  type: 'draft',
-                  spec,
-                  previous: modal.draft
-                    ? { id: modal.draft.id, version: modal.draft.version }
-                    : undefined,
-                })
+              save={(spec, id) =>
+                act(
+                  {
+                    type: 'draft',
+                    spec,
+                    previous: modal.draft
+                      ? { id: modal.draft.id, version: modal.draft.version }
+                      : undefined,
+                  },
+                  id,
+                )
               }
             />
           )}
