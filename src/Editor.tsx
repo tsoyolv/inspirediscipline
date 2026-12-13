@@ -234,6 +234,11 @@ export function Editor(props: EditorProps) {
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
+      {item && habit && (
+        <small>
+          Изменения расписания действуют с сегодняшнего дня. История прошлых дней сохранится.
+        </small>
+      )}
       <button className="primary" type="submit" disabled={busy}>
         <Check size={19} />
         {challenge

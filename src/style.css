@@ -534,6 +534,21 @@ nav button.fab {
 .late button {
   font-size: 14px;
 }
+.prior-dates {
+  font-size: 14px;
+  color: var(--muted);
+}
+.prior-dates summary {
+  font-weight: 720;
+  color: var(--primary);
+  cursor: pointer;
+  padding-block: 10px;
+}
+.prior-dates ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.8;
+}
 .tabs {
   display: flex;
   gap: 3px;

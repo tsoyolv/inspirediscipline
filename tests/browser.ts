@@ -5,6 +5,7 @@ import { type AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
+import { checkSchedule } from './schedule-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -189,6 +190,7 @@ try {
     await p.close()
   }
   assert.deepEqual(errors, [])
+  await checkSchedule(browser, snap)
   console.log(
     'OK: 7 viewport sizes, mobile workflow, profile isolation, QR, persistence, score, archive, custom habit and task challenges',
   )

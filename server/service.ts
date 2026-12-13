@@ -6,6 +6,8 @@ import {
   daily,
   done,
   finished,
+  overdue,
+  scheduleAt,
   scheduled,
   startChallenge,
   symbols,
@@ -13,6 +15,7 @@ import {
   type Entry,
   type Item,
   type LocalChallenge,
+  type PreviousSchedule,
   type Space,
   type State,
 } from '../shared/model.js'
@@ -49,6 +52,7 @@ const spec = z
 const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('create'), plan }),
   z.object({ type: z.literal('edit'), id, plan }),
+  z.object({ type: z.literal('moveToToday'), id, date }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
   z.object({ type: z.literal('mark'), id, date, done: z.boolean() }),
   z.object({ type: z.literal('draft'), spec, previous: z.object({ id, version }).optional() }),
@@ -72,13 +76,34 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     [space],
   )
   const index = new Map(items.map((item) => [item.id, item]))
-  for (const item of items) item.log = []
+  for (const item of items) {
+    item.log = []
+    item.previous = []
+  }
   for (const { item, ...entry } of entries) index.get(item)!.log.push(entry)
+  const history = await q<PreviousSchedule & { item: string }>(
+    `SELECT item, h.changed_on::text AS until, h.start_day::text AS date, h.at_time AS time,
+      h.days,h.area,h.points,h.archived FROM yd_schedule_history h
+      JOIN yd_items i ON i.id=h.item WHERE i.owner=$1 ORDER BY h.changed_on,h.seq`,
+    [space],
+  )
+  for (const { item, ...rule } of history) index.get(item)!.previous.push(rule)
   const challenges = await q<LocalChallenge>(
     'SELECT id, plan, description, target, published, version FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
     [space],
   )
   return { today, name, space, items, challenges }
+}
+
+async function rememberSchedule(q: Query, item: Item, today: string) {
+  // Multiple edits today share the same historical boundary for a habit.
+  // A task keeps every move, even if rescheduled twice in one day.
+  if (item.kind === 'habit' && item.previous.at(-1)?.until === today) return
+  await q(
+    `INSERT INTO yd_schedule_history (item, changed_on, start_day, at_time, days, points, area, archived)
+    SELECT id, $2, start_day, at_time, days, points, area, archived FROM yd_items WHERE id=$1`,
+    [item.id, today],
+  )
 }
 
 async function apply(q: Query, s: State, a: Action) {
@@ -142,29 +167,48 @@ async function apply(q: Query, s: State, a: Action) {
   if (a.type === 'mark') {
     if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
     if (done(i, a.date) === a.done) return
+    if (i.archived) throw new Invalid('Сначала верните дело из архива')
     if (!a.done) {
       await q('DELETE FROM yd_entries WHERE item=$1 AND day=$2', [i.id, a.date])
     } else {
       if (!scheduled(i, a.date) || (i.challenge && finished(i))) {
         throw new Invalid('Это дело не запланировано на выбранный день')
       }
+      const rule = scheduleAt(i, a.date)
       await q('INSERT INTO yd_entries (item,day,points,area) VALUES ($1,$2,$3,$4)', [
         i.id,
         a.date,
-        i.points,
-        i.area,
+        rule.points,
+        rule.area,
       ])
     }
     return
   }
   if (i.challenge) throw new Invalid('Условия челленджа закреплены')
+  if (a.type === 'moveToToday') {
+    if (i.date !== a.date || !overdue(i, s.today))
+      throw new Invalid('Срок или состояние задачи изменились. Обновите план.')
+    await rememberSchedule(q, i, s.today)
+    await q('UPDATE yd_items SET start_day=$2 WHERE id=$1', [i.id, s.today])
+    return
+  }
   if (a.type === 'archive') {
+    if (i.archived === a.archived) return
+    if (i.kind === 'habit') await rememberSchedule(q, i, s.today)
     await q('UPDATE yd_items SET archived=$1 WHERE id=$2', [a.archived, i.id])
     return
   }
   const p = a.plan
   if (p.kind !== i.kind || i.archived || (i.kind === 'task' && i.log.length && i.date !== p.date)) {
     throw new Invalid('Для переноса выполненной задачи сначала снимите отметку')
+  }
+  if (
+    p.date !== i.date ||
+    p.time !== i.time ||
+    (i.kind === 'habit' &&
+      (p.days.join() !== i.days.join() || p.area !== i.area || p.points !== i.points))
+  ) {
+    await rememberSchedule(q, i, s.today)
   }
   await q(
     `UPDATE yd_items SET title=$2,icon=$3,area=$4,points=$5,days=$6,start_day=$7,at_time=$8 WHERE id=$1`,

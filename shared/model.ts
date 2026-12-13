@@ -44,12 +44,17 @@ export interface Entry {
   points: Reward
   area: Area
 }
+type Schedule = Pick<Plan, 'date' | 'time' | 'area' | 'points' | 'days'> & { archived: boolean }
+export interface PreviousSchedule extends Schedule {
+  until: string
+}
 export interface Item extends Plan {
   id: string
   challenge: string | null
   target: number
   archived: boolean
   log: Entry[]
+  previous: PreviousSchedule[]
 }
 export interface State {
   today: string
@@ -115,6 +120,7 @@ export const catalog: Challenge[] = [
 export type Action =
   | { type: 'create'; plan: Plan }
   | { type: 'edit'; id: string; plan: Plan }
+  | { type: 'moveToToday'; id: string; date: string }
   | { type: 'archive'; id: string; archived: boolean }
   | { type: 'mark'; id: string; date: string; done: boolean }
   | { type: 'draft'; spec: ChallengeSpec; previous?: Pick<LocalChallenge, 'id' | 'version'> }
@@ -129,6 +135,18 @@ export function istanbulDate(now = new Date()) {
     month: '2-digit',
     day: '2-digit',
   }).format(now)
+}
+export function msToMidnight(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Istanbul',
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(now)
+  const value = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+  const elapsed = value('hour') * 3600 + value('minute') * 60 + value('second')
+  return (86400 - elapsed) * 1000 - now.getMilliseconds()
 }
 export function shift(date: string, n: number) {
   const d = new Date(date)
@@ -149,29 +167,37 @@ export function startChallenge(plan: Plan, today: string): Plan {
 }
 export const weekOf = (date: string) => daily.map((d) => shift(date, d - weekday(date)))
 export const done = (item: Item, date: string) => item.log.some((e) => e.date === date)
+export const progressThrough = (item: Item, date: string) =>
+  item.log.filter((e) => e.date <= date).length
 export const finished = (item: Item) => item.log.length >= item.target
 export const overdue = (item: Item, today: string) =>
   item.kind === 'task' && !item.archived && !item.log.length && item.date < today
 
-// Check-ins remain visible on their original date after edits and archiving.
+// The first change after a day holds the rules that were in force that day.
+// Tasks have one deadline; their prior dates are informational only.
+export function scheduleAt(item: Item, date: string): Schedule {
+  return item.kind === 'habit' ? (item.previous.find((rule) => date < rule.until) ?? item) : item
+}
+
+function habitDue(rule: Schedule, date: string) {
+  return !rule.archived && date >= rule.date && rule.days.includes(weekday(date))
+}
+
 export function scheduled(item: Item, date: string) {
   if (done(item, date)) return true
-  if (item.archived || date < item.date) return false
-  if (item.kind === 'task') return date === item.date && !item.log.length
+  if (item.kind === 'task') return !item.archived && date === item.date && !item.log.length
   if (item.challenge && finished(item) && date > item.log.at(-1)!.date) return false
-  return item.days.includes(weekday(date))
+  return habitDue(scheduleAt(item, date), date)
 }
-export function streak(item: Item, date: string) {
-  if (item.kind === 'task' || !item.days.length) return 0
+export function streak(item: Item, date: string, today = date) {
+  if (item.kind === 'task' || !item.log.length) return 0
   let count = 0
   const dates = new Set(item.log.map((e) => e.date))
   let cursor =
     item.challenge && finished(item) && date > item.log.at(-1)!.date ? item.log.at(-1)!.date : date
-  while (cursor >= item.date) {
-    if (item.days.includes(weekday(cursor))) {
-      if (dates.has(cursor)) count++
-      else if (cursor !== date) break
-    }
+  while (cursor >= item.log[0].date) {
+    if (dates.has(cursor)) count++
+    else if (cursor !== today && habitDue(scheduleAt(item, cursor), cursor)) break
     cursor = shift(cursor, -1)
   }
   return count

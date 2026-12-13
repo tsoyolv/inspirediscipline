@@ -10,6 +10,9 @@ import {
   firstDay,
   finished,
   istanbulDate,
+  msToMidnight,
+  overdue,
+  scheduleAt,
   scheduled,
   shift,
   streak,
@@ -45,6 +48,8 @@ after(async () => {
 test('По стамбульскому времени день меняется в 21 UTC, неделя начинается с понедельника', () => {
   assert.equal(istanbulDate(new Date('2026-12-13T20:59:59Z')), today)
   assert.equal(istanbulDate(new Date('2026-12-13T21:00:00Z')), '2026-12-14')
+  assert.equal(msToMidnight(new Date('2026-12-13T20:59:59.999Z')), 1)
+  assert.equal(msToMidnight(new Date('2026-12-13T21:00:00Z')), 86400000)
   assert.deepEqual(
     weekOf(today),
     Array.from({ length: 7 }, (_, i) => shift(today, i - 6)),
@@ -204,6 +209,87 @@ test('Разовая задача в челлендже начинается н�
   const reopened = (await act({ ...mark, done: false }, date)).items.at(-1)!
   assert.ok(!finished(reopened))
   assert.equal(summary([reopened]).total, 0)
+})
+test('Новые дни, время и очки не переписывают пропуски и старые начисления', async () => {
+  const { id } = (await act({ type: 'create', plan })).items.at(-1)!
+  const d = (offset: number) => shift(today, offset)
+  const mark = (offset: number) => ({ type: 'mark', done: true, id, date: d(offset) })
+  await act(mark(0))
+  const revised = { ...plan, date: d(4), days: [2, 4], time: '17:10', points: 9, area: 'health' }
+  await act({ type: 'edit', id, plan: revised }, d(4))
+  const edited = (await act({ type: 'edit', id, plan: { ...revised, days: [2, 4, 5] } }, d(4))).items.at(
+    -1,
+  )!
+  assert.equal(edited.previous.length, 1)
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 6].map((n) => scheduled(edited, d(n))),
+    [true, true, false, true, true, true, false],
+  )
+  assert.equal(scheduleAt(edited, d(1)).time, plan.time)
+  assert.equal(scheduleAt(edited, d(4)).time, revised.time)
+  await assert.rejects(act(mark(2), d(4)), Invalid)
+  await act(mark(1), d(4))
+  const missed = (await act(mark(4), d(4))).items.at(-1)!
+  assert.equal(streak(missed, d(4)), 1)
+  assert.equal(streak(missed, d(2)), 2)
+  assert.equal(streak(missed, d(3), d(4)), 0)
+  assert.equal(streak(missed, d(3), d(3)), 2)
+  const recovered = (await act(mark(3), d(4))).items.at(-1)!
+  assert.equal(streak(recovered, d(4)), 4)
+  assert.deepEqual(summary([recovered]).scores, { health: 9, learning: 18, people: 0, work: 0 })
+  const undone = (await act({ ...mark(3), done: false }, d(4))).items.at(-1)!
+  assert.equal(streak(undone, d(4)), 1)
+  assert.equal(scheduled(undone, d(3)), true)
+  const archived = (await act({ type: 'archive', id, archived: true }, d(5))).items.at(-1)!
+  assert.ok(scheduled(archived, d(3)))
+  await assert.rejects(act(mark(3), d(5)), Invalid)
+  const restored = (await act({ type: 'archive', id, archived: false }, d(8))).items.at(-1)!
+  assert.ok(!scheduled(restored, d(5)))
+  assert.ok(scheduled(restored, d(9)))
+  assert.equal(streak(restored, d(9)), 1)
+})
+test('Перенос сохраняет старые сроки и не затирает изменения другой вкладки', async () => {
+  const task = { ...plan, kind: 'task', days: [] }
+  const { id } = (await act({ type: 'create', plan: task })).items.at(-1)!
+  const tomorrow = shift(today, 1)
+  const move = { type: 'moveToToday', id, date: today }
+  await assert.rejects(act(move), Invalid)
+  const changed = { ...task, title: 'Новое название', time: '19:00' }
+  await act({ type: 'edit', id, plan: changed }, tomorrow)
+  const moved = (await act(move, tomorrow)).items.at(-1)!
+  assert.equal(moved.title, changed.title)
+  assert.equal(moved.date, tomorrow)
+  assert.equal(moved.time, changed.time)
+  assert.deepEqual(
+    moved.previous.map((r) => [r.date, r.time]),
+    [
+      [today, plan.time],
+      [today, changed.time],
+    ],
+  )
+  assert.ok(!scheduled(moved, today))
+  assert.ok(!overdue(moved, tomorrow))
+  await assert.rejects(act(move, shift(today, 2)), Invalid)
+  await assert.rejects(act({ type: 'mark', id, date: today, done: true }, tomorrow), Invalid)
+  const completed = (await act({ type: 'mark', id, date: tomorrow, done: true }, tomorrow)).items.at(-1)!
+  assert.equal(summary([completed]).count, 1)
+  assert.deepEqual(completed.previous, moved.previous)
+  await assert.rejects(act({ ...move, date: tomorrow }, shift(today, 2)), Invalid)
+})
+test('Просроченная задача челленджа сохраняет закреплённый срок', async () => {
+  const spec = { plan: { ...plan, kind: 'task', days: [] }, target: 1, description: 'Сдать отчёт' }
+  const draft = (await act({ type: 'draft', spec })).challenges[0]
+  await act({ type: 'publish', id: draft.id, version: draft.version })
+  const joined = (await act({ type: 'join', challenge: draft.id })).items.at(-1)!
+  const tomorrow = shift(today, 1)
+  assert.ok(overdue(joined, tomorrow))
+  await assert.rejects(act({ type: 'moveToToday', id: joined.id, date: today }, tomorrow), Invalid)
+  const completed = (
+    await act({ type: 'mark', id: joined.id, date: today, done: true }, tomorrow)
+  ).items.at(-1)!
+  assert.ok(!overdue(completed, tomorrow))
+  assert.ok(finished(completed))
+  assert.equal(completed.log[0].date, today)
 })
 test('Перезапуск сохраняет данные на диске', async () => {
   await act({ type: 'draft', spec: { plan, description: 'Черновик после перезапуска', target: 7 } })

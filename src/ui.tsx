@@ -28,6 +28,8 @@ import {
   areas,
   done,
   finished,
+  progressThrough,
+  scheduleAt,
   scheduled,
   streak,
   weekdays,
@@ -155,9 +157,10 @@ export function ItemRow({
   busy: boolean
 }) {
   const checked = !!date && done(item, date)
-  const count = streak(item, date && date < today ? date : today)
+  const count = streak(item, date && date < today ? date : today, today)
   const label = item.challenge ? 'Челлендж' : item.kind === 'habit' ? 'Привычка' : 'Задача'
-  const amount = item.log.find((e) => e.date === date)?.points ?? item.points
+  const rule = date ? scheduleAt(item, date) : item
+  const amount = item.log.find((e) => e.date === date)?.points ?? rule.points
   return (
     <div className={'item' + (checked ? ' complete' : '')}>
       <button className="item-open" onClick={open}>
@@ -167,16 +170,16 @@ export function ItemRow({
           <span className="meta">
             {date ? (
               <>
-                {item.time && (
+                {rule.time && (
                   <span>
                     <Clock3 size={13} />
-                    {item.time}
+                    {rule.time}
                   </span>
                 )}
                 {item.challenge && (
                   <span className="trophy">
                     <Trophy size={14} />
-                    {item.log.length}/{item.target}
+                    {progressThrough(item, date)}/{item.target}
                   </span>
                 )}
                 {count > 0 && !item.challenge && (
@@ -185,7 +188,7 @@ export function ItemRow({
                     {count}
                   </span>
                 )}
-                {(!item.time || (item.kind === 'task' && !count)) && !item.challenge && (
+                {(!rule.time || (item.kind === 'task' && !count)) && !item.challenge && (
                   <span>{label}</span>
                 )}
               </>
@@ -208,8 +211,18 @@ export function ItemRow({
           aria-checked={checked}
           aria-label={item.title}
           onClick={onMark}
-          disabled={busy || date > today || (!!item.challenge && finished(item) && !checked)}
-          title={date > today ? 'День ещё не наступил' : checked ? 'Снять отметку' : 'Выполнить'}
+          disabled={
+            busy || item.archived || date > today || (!!item.challenge && finished(item) && !checked)
+          }
+          title={
+            item.archived
+              ? 'В архиве'
+              : date > today
+                ? 'День ещё не наступил'
+                : checked
+                  ? 'Снять отметку'
+                  : 'Выполнить'
+          }
         >
           <span>{checked ? <Check size={18} strokeWidth={3.1} /> : null}</span>
         </button>

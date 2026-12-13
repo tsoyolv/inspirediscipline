@@ -7,6 +7,8 @@ import {
   done,
   finished,
   levelSize,
+  progressThrough,
+  scheduleAt,
   scheduled,
   shift,
   streak,
@@ -35,7 +37,9 @@ export function Details({
   archive: () => void
 }) {
   const { today } = state
-  const checked = done(item, date)
+  const entry = item.log.find((e) => e.date === date)
+  const checked = !!entry
+  const rule = scheduleAt(item, date)
   const habit = item.kind === 'habit'
   const challenge =
     catalog.find((c) => c.id === item.challenge) ?? state.challenges.find((c) => c.id === item.challenge)
@@ -45,41 +49,54 @@ export function Details({
     scheduled(item, date) &&
     (!item.challenge || !finished(item) || checked)
   const from = date > today ? today : date
+  const progress = progressThrough(item, from)
   const days = Array.from({ length: 14 }, (_, k) => shift(from, k - 13))
   return (
     <div className="stack">
       <div className="detail-title">
         <Icon name={item.icon} />
         <h3 className="grow">{item.title}</h3>
-        <Points value={item.points} />
+        <Points value={entry?.points ?? rule.points} />
       </div>
       {challenge?.description && <p className="conditions">{challenge.description}</p>}
       <div className="facts">
         <span>
-          Сфера<b>{areas[item.area]}</b>
+          Сфера<b>{areas[entry?.area ?? rule.area]}</b>
         </span>
         <span>
           {habit ? 'Расписание' : 'Срок'}
           <b>
-            {habit ? repeatLabel(item.days) : formatDay(item.date)} {item.time}
+            {habit ? repeatLabel(rule.days) : formatDay(item.date)} {rule.time}
           </b>
         </span>
         {habit && (
           <span>
-            Серия<b>{streak(item, today)} дн.</b>
+            Серия<b>{streak(item, from, today)} дн.</b>
           </span>
         )}
       </div>
+      {!habit && item.previous.length > 0 && (
+        <details className="prior-dates">
+          <summary>Прежние сроки · {item.previous.length}</summary>
+          <ul>
+            {item.previous.map((old, index) => (
+              <li key={index}>
+                {formatDay(old.date, { day: 'numeric', month: 'long', year: 'numeric' })} {old.time}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {habit && (
         <>
           <div>
             <div className="split">
-              <strong>{finished(item) ? 'Цель достигнута' : 'До цели'}</strong>
+              <strong>{progress >= item.target ? 'Цель достигнута' : 'Выполнено'}</strong>
               <b>
-                {item.log.length} из {item.target}
+                {progress} из {item.target}
               </b>
             </div>
-            <Bar n={item.log.length} total={item.target} />
+            <Bar n={progress} total={item.target} />
           </div>
           <div>
             <div className="split">

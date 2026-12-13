@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import {
   istanbulDate,
+  msToMidnight,
   summary,
   firstDay,
   type Action,
@@ -36,7 +37,7 @@ type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
-  | { type: 'detail'; id: string }
+  | { type: 'detail'; id: string; date: string }
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname)
 if (!local && location.hash.length > 1) {
   sessionStorage.setItem('key', location.hash.slice(1))
@@ -76,16 +77,19 @@ function App() {
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
   }
+  function showState(current: State, switching = false) {
+    const old = lastDay.current
+    lastDay.current = current.today
+    setDate((d) => (d === old || switching ? current.today : d))
+    setState(current)
+  }
   async function load(next: Space = space.current, switching = false) {
     if (updating.current) return
     const id = ++sequence.current
     try {
       const current = await request(next)
       if (sequence.current !== id) return
-      const old = lastDay.current
-      lastDay.current = current.today
-      setDate((d) => (d === old || switching ? current.today : d))
-      setState(current)
+      showState(current, switching)
       setError('')
       if (switching) {
         space.current = next
@@ -104,9 +108,19 @@ function App() {
     }
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
+    // The usual poll covers suspended phones and slightly skewed device clocks.
+    let midnight: number
+    const scheduleMidnight = () => {
+      midnight = window.setTimeout(() => {
+        refresh()
+        scheduleMidnight()
+      }, msToMidnight() + 150)
+    }
+    scheduleMidnight()
     const timer = setInterval(refresh, 30000)
     return () => {
       clearInterval(timer)
+      clearTimeout(midnight)
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
@@ -124,11 +138,11 @@ function App() {
     setError('')
     try {
       const next = await request(space.current, a)
-      setState(next)
+      showState(next)
       setModal(undefined)
       if (a.type === 'create' || a.type === 'edit') {
         if (page === 'day') {
-          setDate(firstDay(a.plan, date))
+          setDate(firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date))
         } else if (page !== 'items') navigate('items')
         setToast(
           a.type === 'edit'
@@ -137,6 +151,10 @@ function App() {
               ? 'Задача создана'
               : 'Привычка создана',
         )
+      }
+      if (a.type === 'moveToToday') {
+        setDate(next.today)
+        setToast('Задача перенесена на сегодня')
       }
       if (a.type === 'draft' || a.type === 'publish') {
         navigate('challenges')
@@ -184,7 +202,12 @@ function App() {
   const actions = {
     state,
     busy,
-    open: (i: Item) => setModal({ type: 'detail', id: i.id }),
+    open: (i: Item) =>
+      setModal({
+        type: 'detail',
+        id: i.id,
+        date: i.kind === 'task' ? i.date : page === 'day' ? date : state.today,
+      }),
     mark: (i: Item, d: string) =>
       act({ type: 'mark', id: i.id, date: d, done: !i.log.some((e) => e.date === d) }),
     add: (kind: Item['kind']) => setModal({ type: 'editor', kind }),
@@ -338,22 +361,7 @@ function App() {
             date={date}
             go={setDate}
             more={() => navigate('challenges')}
-            move={(i) =>
-              act({
-                type: 'edit',
-                id: i.id,
-                plan: {
-                  title: i.title,
-                  icon: i.icon,
-                  days: i.days,
-                  kind: i.kind,
-                  area: i.area,
-                  points: i.points,
-                  time: i.time,
-                  date: state.today,
-                },
-              })
-            }
+            move={(i) => act({ type: 'moveToToday', id: i.id, date: i.date })}
           />
         )}
         {page === 'items' && <Library key={state.space + state.items.length} {...actions} />}
@@ -409,7 +417,7 @@ function App() {
             <Details
               {...actions}
               item={item}
-              date={item.kind === 'task' ? item.date : day ? date : state.today}
+              date={modal.date}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
               archive={() => act({ type: 'archive', id: item.id, archived: !item.archived })}
             />

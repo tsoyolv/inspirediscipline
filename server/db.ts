@@ -131,6 +131,11 @@ export async function initialize(db: Database, today: string) {
       points int NOT NULL CHECK (points IN (3,6,9)), area text NOT NULL,
       PRIMARY KEY (item,day)
     )`)
+    await q(`CREATE TABLE IF NOT EXISTS yd_schedule_history (
+      seq bigserial PRIMARY KEY, item uuid NOT NULL REFERENCES yd_items,
+      changed_on date NOT NULL, start_day date NOT NULL, at_time text NOT NULL,
+      days int[] NOT NULL, points int NOT NULL, area text NOT NULL, archived boolean NOT NULL
+    )`)
     await q(`CREATE TABLE IF NOT EXISTS yd_challenges (
       id uuid PRIMARY KEY, owner text NOT NULL REFERENCES yd_profiles,
       plan jsonb NOT NULL, description text NOT NULL, target int NOT NULL CHECK (target BETWEEN 1 AND 365),

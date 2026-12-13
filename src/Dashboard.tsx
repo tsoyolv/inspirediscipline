@@ -14,6 +14,7 @@ import {
   done,
   finished,
   overdue,
+  scheduleAt,
   scheduled,
   shift,
   weekdays,
@@ -32,8 +33,7 @@ export interface Actions {
 }
 type Filter = 'all' | 'habit' | 'task'
 const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
-const compare = (a: Item, b: Item) => (a.time || '24:00').localeCompare(b.time || '24:00')
-const byDay = (items: Item[], date: string) => items.filter((i) => scheduled(i, date)).sort(compare)
+const byDay = (items: Item[], date: string) => items.filter((i) => scheduled(i, date))
 
 function Week({
   date,
@@ -168,7 +168,8 @@ export function Dashboard({
 }: Actions & { date: string; go: (d: string) => void; more: () => void; move: (item: Item) => void }) {
   const [filter, setFilter] = useState<Filter>('all')
   const { items, today } = state
-  const list = byDay(items, date)
+  const timeFor = (item: Item) => scheduleAt(item, date).time || '24:00'
+  const list = byDay(items, date).sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
   const visible = list.filter((i) => filter === 'all' || i.kind === filter)
   const late = date === today && filter !== 'habit' ? items.filter((i) => overdue(i, today)) : []
   const n = list.filter((i) => done(i, date)).length
