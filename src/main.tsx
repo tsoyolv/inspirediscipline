@@ -15,6 +15,8 @@ import {
   done,
   EditConflict,
   istanbulDate,
+  maxDate,
+  minDate,
   msToMidnight,
   summary,
   firstDay,
@@ -188,7 +190,8 @@ function App() {
       if (markDelta !== 0) changes.current?.postMessage(next.space)
       if (a.type === 'create' || a.type === 'edit') {
         if (page === 'day') {
-          setDate(firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date))
+          const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
+          setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
         } else if (page !== 'items') navigate('items')
         notify(
           a.type === 'edit'
@@ -209,7 +212,10 @@ function App() {
       if (a.type === 'join') {
         navigate('day')
         const joined = next.items.find((i) => i.challenge === a.challenge)
-        if (joined) setDate(firstDay(joined, next.today))
+        if (joined) {
+          const first = firstDay(joined, next.today)
+          if (first <= maxDate) setDate(first)
+        }
         notify('Челлендж добавлен в план')
       }
       if (a.type === 'rename') notify('Имя сохранено')
@@ -390,21 +396,18 @@ function App() {
             {day && (
               <div className="date-nav">
                 <label className="calendar">
-                  {formatDay(
-                    date,
-                    selected
-                      ? { weekday: 'long', day: 'numeric', month: 'long' }
-                      : { weekday: 'long', year: 'numeric' },
-                  )}
+                  {selected
+                    ? formatDay(date, { weekday: 'long', day: 'numeric', month: 'long' })
+                    : formatDay(date, { weekday: 'long' }) + ', ' + date.slice(0, 4)}
                   <ChevronDown size={16} />
                   <input
                     aria-label="Выбрать дату"
                     type="date"
-                    min="1900-01-01"
-                    max="2199-12-31"
+                    min={minDate}
+                    max={maxDate}
                     value={date}
                     onChange={(e) => {
-                      if (e.target.value) setDate(e.target.value)
+                      if (e.target.value && e.target.validity.valid) setDate(e.target.value)
                     }}
                   />
                 </label>

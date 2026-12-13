@@ -284,7 +284,7 @@ header {
   position: relative;
   display: block;
   font-size: 14px;
-  line-height: 23px;
+  line-height: 36px;
   font-weight: 580;
   color: var(--muted);
 }
@@ -296,6 +296,7 @@ header {
 }
 .calendar input {
   position: absolute;
+  font-size: 16px;
   inset: 0;
   opacity: 0;
   width: 100%;
@@ -314,12 +315,12 @@ header {
   padding: 0;
 }
 .date-nav {
-  gap: 8px;
+  gap: 0 12px;
+  margin-bottom: -8px;
   flex-wrap: wrap;
 }
 .date-nav .text-button {
   font-size: 13px;
-  min-height: 23px;
 }
 .mobile-profile {
   gap: 6px;
@@ -481,7 +482,7 @@ nav button.fab {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 .weekdays button {
   position: relative;
@@ -1057,6 +1058,14 @@ main > .alert {
   text-decoration: underline;
   text-underline-offset: 3px;
   font-weight: 780;
+}
+@media (max-width: 389px) {
+  .page-title {
+    column-gap: 6px;
+  }
+  .page-title h1 {
+    font-size: clamp(26px, 7.3vw, 29px);
+  }
 }
 @media (max-width: 365px) {
   :root {

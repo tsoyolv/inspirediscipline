@@ -15,10 +15,11 @@ import type { Actions } from './Dashboard.js'
 
 function Conditions({ entry, today }: { entry: LocalChallenge; today: string }) {
   const plan = startChallenge(entry.plan, today)
-  const date = formatDay(firstDay(plan, today), {
+  const first = firstDay(plan, today)
+  const date = formatDay(first, {
     day: 'numeric',
     month: 'long',
-    ...(plan.date.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}),
+    ...(first.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}),
   })
   return (
     <>

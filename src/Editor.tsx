@@ -3,6 +3,9 @@ import { Check } from 'lucide-react'
 import {
   areas,
   daily,
+  firstDay,
+  maxDate,
+  minDate,
   symbols,
   weekdays,
   type Action,
@@ -84,6 +87,8 @@ export function Editor(props: EditorProps) {
         if (!plan.date)
           return error.report('date', habit ? 'Укажите дату начала' : 'Укажите срок задачи')
         if (invalid('date')) return error.report('date', 'Укажите дату с 01.01.1900 по 31.12.2199')
+        if (habit && firstDay(plan, plan.date) > maxDate)
+          return error.report('days', 'Выберите день до конца 2199 года или более раннюю дату начала')
         if (invalid('time')) return error.report('time', 'Укажите часы и минуты или очистите время')
         if (challenge && habit && invalid('target'))
           return error.report('target', 'Введите целое число от 1 до 365')
@@ -226,12 +231,19 @@ export function Editor(props: EditorProps) {
             {...error.props('date')}
             disabled={!!item?.log.length && !habit}
             value={plan.date}
-            min="1900-01-01"
-            max="2199-12-31"
+            min={minDate}
+            max={maxDate}
             required
             onChange={(e) => {
               change({ date: e.target.value })
-              if (e.target.validity.valid) error.clear('date')
+              if (e.target.validity.valid) {
+                error.clear('date')
+                if (
+                  plan.days.length &&
+                  firstDay({ ...plan, date: e.target.value }, e.target.value) <= maxDate
+                )
+                  error.clear('days')
+              }
             }}
           />
         </label>

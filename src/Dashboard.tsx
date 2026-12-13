@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ArrowRight,
   Check,
@@ -13,6 +13,8 @@ import {
 import {
   done,
   finished,
+  maxDate,
+  minDate,
   overdue,
   scheduleAt,
   scheduled,
@@ -47,7 +49,14 @@ function Week({
   today: string
 }) {
   const days = weekOf(date)
-  const [touch, setTouch] = useState<[number, number]>()
+  const touch = useRef<{ id: number; x: number; y: number } | null>(null)
+  const firstWeek = days[0] <= minDate
+  const lastWeek = days[6] >= maxDate
+  function changeWeek(offset: -7 | 7) {
+    if (offset < 0 ? firstWeek : lastWeek) return
+    const target = shift(date, offset)
+    go(target < minDate ? minDate : target > maxDate ? maxDate : target)
+  }
   const entries = items.flatMap((i) => i.log).filter((e) => days.includes(e.date))
   const points = entries.reduce((acc, e) => acc + e.points, 0)
   return (
@@ -61,23 +70,33 @@ function Week({
               formatDay(days[6], { day: 'numeric', month: 'short' })}
         </h2>
         <div className="arrows">
-          <button aria-label="Предыдущая неделя" onClick={() => go(shift(date, -7))}>
+          <button aria-label="Предыдущая неделя" disabled={firstWeek} onClick={() => changeWeek(-7)}>
             <ChevronLeft size={18} />
           </button>
-          <button aria-label="Следующая неделя" onClick={() => go(shift(date, 7))}>
+          <button aria-label="Следующая неделя" disabled={lastWeek} onClick={() => changeWeek(7)}>
             <ChevronRight size={18} />
           </button>
         </div>
       </div>
       <div
         className="weekdays"
-        onTouchStart={(e) => setTouch([e.touches[0].clientX, e.touches[0].clientY])}
+        onTouchStart={(e) => {
+          const point = e.touches[0]
+          touch.current =
+            e.touches.length === 1 ? { id: point.identifier, x: point.clientX, y: point.clientY } : null
+        }}
+        onTouchCancel={() => {
+          touch.current = null
+        }}
         onTouchEnd={(e) => {
-          if (!touch) return
-          const dx = e.changedTouches[0].clientX - touch[0]
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - touch[1]) * 1.5)
-            go(shift(date, dx > 0 ? -7 : 7))
-          setTouch(undefined)
+          const start = touch.current
+          touch.current = null
+          if (!start || e.touches.length || e.changedTouches.length !== 1) return
+          const end = e.changedTouches[0]
+          if (end.identifier !== start.id) return
+          const dx = end.clientX - start.x
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(end.clientY - start.y) * 1.5)
+            changeWeek(dx > 0 ? -7 : 7)
         }}
       >
         {days.map((d, k) => {
@@ -87,7 +106,14 @@ function Week({
           return (
             <button
               key={d}
-              aria-label={formatDay(d) + ', выполнено ' + n + ' из ' + list.length}
+              disabled={d < minDate || d > maxDate}
+              aria-label={
+                formatDay(d, { day: 'numeric', month: 'long', year: 'numeric' }) +
+                ', выполнено ' +
+                n +
+                ' из ' +
+                list.length
+              }
               aria-pressed={date === d}
               aria-current={d === today ? 'date' : undefined}
               onClick={() => go(d)}
@@ -187,7 +213,7 @@ export function Dashboard({
           <div className="hero-value">
             {n} <span>из {list.length}</span>
           </div>
-          <Bar n={n} total={list.length} />
+          <Bar key={date} n={n} total={list.length} />
           <span className="earned">
             <Zap size={16} fill="currentColor" />
             {points ? '+' + points + ' за день' : date > today ? 'План на день' : '0 за день'}

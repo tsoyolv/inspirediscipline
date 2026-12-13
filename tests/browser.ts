@@ -11,6 +11,7 @@ import { checkMobile } from './mobile-browser.js'
 import { checkRecovery } from './recovery-browser.js'
 import { checkEdits } from './edits-browser.js'
 import { checkValidation } from './validation-browser.js'
+import { checkCalendar } from './calendar-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -152,6 +153,7 @@ try {
       await tap('Снять выбор')
       await tap('Сб')
       await tap('Вс')
+      await p.getByLabel('Начало').fill('2026-12-31')
       await p.getByLabel('Сколько раз').fill('1')
     }
     await p.getByLabel('Время').fill('13:30')
@@ -160,9 +162,11 @@ try {
     assert.ok(saveButton && saveButton.y + saveButton.height <= p.viewportSize()!.height)
     await tap('Сохранить черновик')
     await p.getByRole('heading', { name: 'Черновики' }).waitFor()
+    if (habit) await p.getByText(/2 января 2027/).waitFor()
     await p.reload()
     await tap('Челленджи')
     await tap('Изменить')
+    if (habit) await p.getByLabel('Начало').fill(today)
     assert.equal(await p.getByLabel('Условия').inputValue(), description)
     await p.getByLabel('Название').fill(title)
     await tap('Сохранить черновик')
@@ -197,6 +201,7 @@ try {
   assert.deepEqual(errors, [])
   await checkEdits(browser, url, snap)
   await checkValidation(browser, url, snap)
+  await checkCalendar(browser, url, snap)
   await checkSchedule(browser, snap)
   await checkProfiles(browser, snap)
   await checkMobile(browser, snap)

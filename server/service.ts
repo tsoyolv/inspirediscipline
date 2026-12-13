@@ -6,6 +6,9 @@ import {
   daily,
   EditConflict,
   finished,
+  firstDay,
+  maxDate,
+  minDate,
   overdue,
   scheduleAt,
   scheduled,
@@ -24,7 +27,7 @@ import { insert, type Database, type Query } from './db.js'
 
 export class Invalid extends Error {}
 const text = (max: number) => z.string().trim().min(1).max(max)
-const date = z.iso.date().refine((d) => d >= '1900-01-01' && d < '2200-01-01')
+const date = z.iso.date({ abort: true }).refine((d) => d >= minDate && d <= maxDate)
 const plan = z
   .object({
     title: text(96),
@@ -38,7 +41,7 @@ const plan = z
   })
   .refine((p) =>
     p.kind === 'habit'
-      ? p.days.length > 0 && p.days.length === new Set(p.days).size
+      ? p.days.length > 0 && p.days.length === new Set(p.days).size && firstDay(p, p.date) <= maxDate
       : p.days.length === 0,
   )
 const id = z.uuid()

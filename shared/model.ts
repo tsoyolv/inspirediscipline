@@ -24,6 +24,8 @@ export const symbols = [
 ] as const
 export const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 export const daily = [1, 2, 3, 4, 5, 6, 7]
+export const minDate = '1900-01-01'
+export const maxDate = '2199-12-31'
 export const levelSize = 63
 export type Area = keyof typeof areas
 export type SymbolName = (typeof symbols)[number]
