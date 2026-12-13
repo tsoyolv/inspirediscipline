@@ -19,7 +19,7 @@ import {
   type Space,
   type State,
 } from '../shared/model.js'
-import { Bar, formatDay, Icon, Points, repeatLabel } from './ui.js'
+import { Bar, formatDay, Icon, Points, repeatLabel, useFieldError } from './ui.js'
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
 
@@ -260,6 +260,7 @@ export function Profile({
   const [previous] = useState(state.name)
   const [name, setName] = useState(previous)
   const [id] = useState(requestId)
+  const error = useFieldError<'name'>()
   const { level, total } = summary(state.items)
   const demo = state.space === 'demo'
   return (
@@ -267,6 +268,7 @@ export function Profile({
       className="stack"
       onSubmit={(e) => {
         e.preventDefault()
+        if (!name.trim()) return error.report('name', 'Введите имя')
         save({ type: 'rename', name, previous }, id)
       }}
     >
@@ -299,8 +301,19 @@ export function Profile({
       </div>
       <label>
         Имя
-        <input required maxLength={32} value={name} onChange={(e) => setName(e.target.value)} />
+        <input
+          required
+          maxLength={32}
+          value={name}
+          {...error.props('name')}
+          onChange={(e) => {
+            setName(e.target.value)
+            if (e.target.value.trim()) error.clear('name')
+            else error.report('name', 'Введите имя')
+          }}
+        />
       </label>
+      {error.hint('name')}
       <button
         className={demo ? 'secondary' : 'primary'}
         disabled={busy || !name.trim() || name.trim() === previous}

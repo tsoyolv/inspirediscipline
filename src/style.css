@@ -1002,6 +1002,22 @@ input::-webkit-date-and-time-value {
   background: #fff0eb;
   margin: 0 0 12px;
 }
+.sheet [aria-invalid='true'] {
+  border-color: #b94a36;
+  outline: 2px solid #b94a36;
+  outline-offset: 1px;
+  border-radius: 12px;
+}
+.sheet .field-error {
+  margin: 8px 0 0;
+  padding: 0;
+  background: transparent;
+  font-weight: 680;
+  font-size: 13px;
+}
+.sheet form > .field-error {
+  margin-top: -6px;
+}
 .alert {
   z-index: 6;
   padding: 10px 6px 10px 14px;

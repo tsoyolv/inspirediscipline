@@ -10,6 +10,7 @@ import { checkProfiles } from './profiles-browser.js'
 import { checkMobile } from './mobile-browser.js'
 import { checkRecovery } from './recovery-browser.js'
 import { checkEdits } from './edits-browser.js'
+import { checkValidation } from './validation-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -195,6 +196,7 @@ try {
   }
   assert.deepEqual(errors, [])
   await checkEdits(browser, url, snap)
+  await checkValidation(browser, url, snap)
   await checkSchedule(browser, snap)
   await checkProfiles(browser, snap)
   await checkMobile(browser, snap)

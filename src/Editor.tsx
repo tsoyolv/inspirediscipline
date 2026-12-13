@@ -11,7 +11,7 @@ import {
   type Plan,
   type ChallengeSpec,
 } from '../shared/model.js'
-import { Icon, iconTitle, Tabs } from './ui.js'
+import { Icon, iconTitle, Tabs, useFieldError } from './ui.js'
 import { requestId } from './api.js'
 
 type EditorProps = { date: string; busy: boolean } & (
@@ -61,20 +61,38 @@ export function Editor(props: EditorProps) {
           },
   )
   const [showIcons, setIcons] = useState(false)
-  const [error, setError] = useState('')
+  const error = useFieldError<'title' | 'days' | 'date' | 'time' | 'target'>()
   const change = (patch: Partial<Plan>) => {
     setPlan({ ...plan, ...patch })
-    setError('')
+    if (patch.title?.trim()) error.clear('title')
+    if (patch.days?.length) error.clear('days')
+    if (patch.kind === 'task') error.clear('days', 'target')
   }
   const habit = plan.kind === 'habit'
   return (
     <form
       className={challenge ? 'stack challenge-editor' : 'stack'}
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (!plan.title.trim()) return setError('Введите название')
-        if (habit && !plan.days.length) return setError('Выберите хотя бы один день недели')
-        const cleaned = { ...plan, title: plan.title.trim(), days: habit ? plan.days : [] }
+        const invalid = (name: string) => {
+          const input = e.currentTarget.elements.namedItem(name)
+          return input instanceof HTMLInputElement && input.willValidate && !input.validity.valid
+        }
+        if (!plan.title.trim()) return error.report('title', 'Введите название')
+        if (habit && !plan.days.length) return error.report('days', 'Выберите хотя бы один день недели')
+        if (!plan.date)
+          return error.report('date', habit ? 'Укажите дату начала' : 'Укажите срок задачи')
+        if (invalid('date')) return error.report('date', 'Укажите дату с 01.01.1900 по 31.12.2199')
+        if (invalid('time')) return error.report('time', 'Укажите часы и минуты или очистите время')
+        if (challenge && habit && invalid('target'))
+          return error.report('target', 'Введите целое число от 1 до 365')
+        const cleaned = {
+          ...plan,
+          title: plan.title.trim(),
+          time: plan.time.slice(0, 5),
+          days: habit ? plan.days : [],
+        }
         if (challenge)
           props.save(
             {
@@ -124,6 +142,7 @@ export function Editor(props: EditorProps) {
           </button>
           <input
             id="title"
+            {...error.props('title')}
             value={plan.title}
             placeholder={habit ? 'Читать 20 минут' : 'Что нужно сделать?'}
             maxLength={96}
@@ -131,6 +150,7 @@ export function Editor(props: EditorProps) {
             onChange={(e) => change({ title: e.target.value })}
           />
         </div>
+        {error.hint('title')}
         {showIcons && (
           <div className="palette">
             {symbols.map((icon) => (
@@ -165,7 +185,9 @@ export function Editor(props: EditorProps) {
       {habit && (
         <div>
           <div className="split">
-            <span className="label">Дни недели</span>
+            <span className="label" id="days-label">
+              Дни недели
+            </span>
             <button
               type="button"
               className="text-button"
@@ -174,7 +196,7 @@ export function Editor(props: EditorProps) {
               {plan.days.length === 7 ? 'Снять выбор' : 'Каждый день'}
             </button>
           </div>
-          <div className="picker">
+          <div className="picker" role="group" aria-labelledby="days-label" {...error.props('days')}>
             {daily.map((d) => (
               <button
                 type="button"
@@ -192,6 +214,7 @@ export function Editor(props: EditorProps) {
               </button>
             ))}
           </div>
+          {error.hint('days')}
         </div>
       )}
       <div className="pair">
@@ -199,19 +222,36 @@ export function Editor(props: EditorProps) {
           {habit ? 'Начало' : 'Срок'}
           <input
             type="date"
+            name="date"
+            {...error.props('date')}
             disabled={!!item?.log.length && !habit}
             value={plan.date}
             min="1900-01-01"
             max="2199-12-31"
             required
-            onChange={(e) => change({ date: e.target.value })}
+            onChange={(e) => {
+              change({ date: e.target.value })
+              if (e.target.validity.valid) error.clear('date')
+            }}
           />
         </label>
         <label>
           Время
-          <input type="time" value={plan.time} onChange={(e) => change({ time: e.target.value })} />
+          <input
+            type="time"
+            name="time"
+            min="00:00"
+            step={60}
+            {...error.props('time')}
+            value={plan.time}
+            onChange={(e) => {
+              change({ time: e.target.value })
+              if (e.target.validity.valid) error.clear('time')
+            }}
+          />
         </label>
       </div>
+      {error.hint('date', 'time')}
       <div className="pair">
         <label>
           Сфера жизни
@@ -228,16 +268,22 @@ export function Editor(props: EditorProps) {
             Сколько раз
             <input
               type="number"
+              name="target"
+              {...error.props('target')}
               inputMode="numeric"
               min="1"
               max="365"
               required
               value={target}
-              onChange={(e) => setTarget(e.target.value)}
+              onChange={(e) => {
+                setTarget(e.target.value)
+                if (e.target.validity.valid) error.clear('target')
+              }}
             />
           </label>
         )}
       </div>
+      {error.hint('target')}
       <div>
         <span className="label">Сложность</span>
         <div className="picker difficulty">
@@ -253,7 +299,6 @@ export function Editor(props: EditorProps) {
           ))}
         </div>
       </div>
-      {error && <p role="alert">{error}</p>}
       {item && habit && (
         <small>
           Изменения расписания действуют с сегодняшнего дня. История прошлых дней сохранится.

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Apple,
   Bike,
@@ -79,6 +79,51 @@ export function Bar({ n, total }: { n: number; total: number }) {
     </div>
   )
 }
+function revealField(dialog: HTMLDialogElement, field: Element) {
+  const bounds = dialog.getBoundingClientRect()
+  const rect = field.getBoundingClientRect()
+  const style = getComputedStyle(dialog)
+  const end = bounds.bottom - parseFloat(style.scrollPaddingBottom)
+  const start = bounds.top + parseFloat(style.scrollPaddingTop)
+  const description = field.getAttribute('aria-describedby')
+  const hint = description ? document.getElementById(description) : null
+  const bottom = hint?.getBoundingClientRect().bottom ?? rect.bottom
+  if (hint && (bottom > end || rect.top < start + 30)) {
+    // Keep the label, control and its hint together when the keyboard opens.
+    dialog.scrollTop += (rect.top - 30 + bottom - start - end) / 2
+  } else if (rect.bottom > end) dialog.scrollTop += rect.bottom - end
+  else if (rect.top < start) dialog.scrollTop += rect.top - start
+}
+
+export function useFieldError<Field extends string>() {
+  const id = useId()
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [issue, setIssue] = useState<{ field: Field; message: string }>()
+  useLayoutEffect(() => {
+    const form = ref.current?.closest('form')
+    const field = form?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    const dialog = form?.closest('dialog')
+    if (!field || !dialog) return
+    const control = field.querySelector('button') ?? field
+    control.focus({ preventScroll: true })
+    revealField(dialog, field)
+  }, [issue])
+  return {
+    report: (field: Field, message: string) => setIssue({ field, message }),
+    clear: (...fields: Field[]) => {
+      if (issue && fields.includes(issue.field)) setIssue(undefined)
+    },
+    props: (field: Field) =>
+      issue?.field === field ? { 'aria-invalid': true, 'aria-describedby': id } : {},
+    hint: (...fields: Field[]) =>
+      issue && fields.includes(issue.field) ? (
+        <p id={id} ref={ref} className="field-error" role="alert">
+          {issue.message}
+        </p>
+      ) : null,
+  }
+}
+
 export function Sheet({
   title,
   busy,
@@ -105,13 +150,7 @@ export function Sheet({
       dialog.style.bottom = bottom + 'px'
       const field = document.activeElement
       if (field && field !== dialog && dialog.contains(field)) {
-        const bounds = dialog.getBoundingClientRect()
-        const rect = field.getBoundingClientRect()
-        const style = getComputedStyle(dialog)
-        const end = bounds.bottom - parseFloat(style.scrollPaddingBottom)
-        const start = bounds.top + parseFloat(style.scrollPaddingTop)
-        if (rect.bottom > end) dialog.scrollTop += rect.bottom - end
-        else if (rect.top < start) dialog.scrollTop += rect.top - start
+        revealField(dialog, field.closest('[aria-invalid="true"]') ?? field)
       }
     }
     const resize = () => {
