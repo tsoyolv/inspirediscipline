@@ -38,6 +38,7 @@ import './style.css'
 
 const pages = { day: 'Сегодня', items: 'Мои дела', challenges: 'Челленджи', stats: 'Прогресс' }
 const navIcons = { day: CalendarDays, items: LayoutList, challenges: Trophy, stats: ChartNoAxesColumn }
+const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru') : undefined
 type Page = keyof typeof pages
 type Mark = Extract<Action, { type: 'mark' }>
 type Modal =
@@ -276,7 +277,9 @@ function App() {
       {state.space === 'demo' ? (
         <img src="/avatar.svg" alt="" />
       ) : (
-        <span className="initial">{state.name[0]}</span>
+        <span className="initial">
+          {graphemes?.segment(state.name).containing(0)?.segment ?? Array.from(state.name)[0]}
+        </span>
       )}
       <span className="desktop-only">
         <b>{state.name}</b>

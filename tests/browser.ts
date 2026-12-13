@@ -12,6 +12,7 @@ import { checkRecovery } from './recovery-browser.js'
 import { checkEdits } from './edits-browser.js'
 import { checkValidation } from './validation-browser.js'
 import { checkCalendar } from './calendar-browser.js'
+import { checkText } from './text-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -202,6 +203,7 @@ try {
   await checkEdits(browser, url, snap)
   await checkValidation(browser, url, snap)
   await checkCalendar(browser, url, snap)
+  await checkText(browser, url, snap)
   await checkSchedule(browser, snap)
   await checkProfiles(browser, snap)
   await checkMobile(browser, snap)
