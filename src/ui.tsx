@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   Apple,
   Bike,
@@ -89,10 +89,45 @@ export function Sheet({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
-    return () => dialog.close()
+    // The soft keyboard can shrink just the visual viewport, leaving 100dvh unchanged.
+    const viewport = window.visualViewport
+    let frame = 0
+    const fit = () => {
+      if (viewport && viewport.scale !== 1) return
+      const height = viewport?.height ?? innerHeight
+      const bottom = Math.max(0, innerHeight - height - (viewport?.offsetTop ?? 0))
+      dialog.style.setProperty('--visible-height', height + 'px')
+      dialog.style.bottom = bottom + 'px'
+      const field = document.activeElement
+      if (field && field !== dialog && dialog.contains(field)) {
+        const bounds = dialog.getBoundingClientRect()
+        const rect = field.getBoundingClientRect()
+        const style = getComputedStyle(dialog)
+        const end = bounds.bottom - parseFloat(style.scrollPaddingBottom)
+        const start = bounds.top + parseFloat(style.scrollPaddingTop)
+        if (rect.bottom > end) dialog.scrollTop += rect.bottom - end
+        else if (rect.top < start) dialog.scrollTop += rect.top - start
+      }
+    }
+    const resize = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    }
+    fit()
+    window.addEventListener('resize', resize)
+    viewport?.addEventListener('resize', resize)
+    viewport?.addEventListener('scroll', resize)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', resize)
+      viewport?.removeEventListener('resize', resize)
+      viewport?.removeEventListener('scroll', resize)
+      // Close before React removes the dialog so native focus restoration still works.
+      dialog.close()
+    }
   }, [])
   return (
     <dialog
@@ -210,10 +245,9 @@ export function ItemRow({
           role="checkbox"
           aria-checked={checked}
           aria-label={item.title}
-          onClick={onMark}
-          disabled={
-            busy || item.archived || date > today || (!!item.challenge && finished(item) && !checked)
-          }
+          aria-disabled={busy || undefined}
+          onClick={busy ? undefined : onMark}
+          disabled={item.archived || date > today || (!!item.challenge && finished(item) && !checked)}
           title={
             item.archived
               ? 'В архиве'

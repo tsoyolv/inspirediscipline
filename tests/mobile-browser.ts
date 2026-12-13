@@ -1,0 +1,167 @@
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import assert from 'node:assert/strict'
+import type { Browser, Locator, Page } from 'playwright-core'
+import { connect, initialize, insert } from '../server/db.js'
+import { createApp } from '../server/http.js'
+import { daily } from '../shared/model.js'
+
+const day = '2026-12-13'
+const longTitle = 'Прогулка'.repeat(12)
+const safeBottom = 34
+
+async function focused(locator: Locator, top: number, bottom: number) {
+  const rect = await locator.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return { top: r.top, bottom: r.bottom, focused: el === document.activeElement }
+  })
+  assert.ok(rect.focused, 'Lost keyboard focus on ' + locator)
+  assert.ok(
+    rect.top >= top && rect.bottom <= bottom,
+    locator + ' outside ' + top + '–' + bottom + ' at ' + rect.top + '–' + rect.bottom,
+  )
+}
+
+export async function checkMobile(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
+  const db = await connect('memory://')
+  const server = createApp(db, {}, () => day, 'test-results/web')
+  const errors: string[] = []
+  try {
+    await initialize(db, day)
+    await db.transaction(async (q) => {
+      for (let n = 1; n <= 32; n++) {
+        await insert(q, 'personal', {
+          title: n === 32 ? longTitle : 'Дело ' + n,
+          kind: 'habit',
+          area: 'health',
+          icon: 'walk',
+          points: 3,
+          days: daily,
+          time: '',
+          date: day,
+        })
+      }
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    // macOS WebKit uses Option+Tab to include buttons in sequential navigation.
+    const tab = browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab'
+    for (const width of [375, 430]) {
+      const height = width === 375 ? 750 : 900
+      const top = width === 375 ? 47 : 59
+      const p = await browser.newPage({
+        viewport: { width, height },
+        hasTouch: true,
+        isMobile: true,
+        locale: 'ru-RU',
+      })
+      p.setDefaultTimeout(5000)
+      p.on('pageerror', (e) => errors.push(e.message))
+      const key = (name: string) => p.keyboard.press(name)
+      const button = (name: string) => p.getByRole('button', { name, exact: true })
+      const rows = p.locator('.item-open')
+      const checks = p.getByRole('checkbox')
+      const dialog = p.getByRole('dialog')
+      await p.goto(url)
+      await p.evaluate(
+        ([top, bottom]) => {
+          document.documentElement.style.setProperty('--safe-top', top + 'px')
+          document.documentElement.style.setProperty('--safe-bottom', bottom + 'px')
+        },
+        [top, safeBottom],
+      )
+      await button('Демо').tap()
+      await button('Открыть личный план').tap()
+      await p.getByRole('checkbox', { name: longTitle }).waitFor()
+      assert.equal(await checks.count(), 32)
+      const nav = (await p.locator('nav').boundingBox())!
+      assert.equal(nav.y + nav.height, height - safeBottom)
+      assert.ok((await p.locator('h1').boundingBox())!.y >= top)
+      await rows.first().focus()
+      for (let n = 0; n < 8; n++) {
+        await focused(rows.nth(n), top, nav.y)
+        await key(tab)
+        await focused(checks.nth(n), top, nav.y)
+        await key(tab)
+      }
+      await rows.last().focus()
+      await focused(rows.last(), top, nav.y)
+      await snap(p, 'long-plan-' + width)
+      const scroll = await p.evaluate(() => scrollY)
+      assert.ok(scroll > height)
+      for (const close of ['Escape', 'Enter']) {
+        await key('Enter')
+        await dialog.getByRole('heading', { name: longTitle }).waitFor()
+        await focused(button('Закрыть'), top, height - safeBottom)
+        await key(close)
+        await dialog.waitFor({ state: 'hidden' })
+        await focused(rows.last(), top, nav.y)
+        assert.equal(await p.evaluate(() => scrollY), scroll)
+      }
+      await key(tab)
+      for (const checked of [true, false]) {
+        await key('Space')
+        await p.getByRole('checkbox', { name: longTitle, checked }).waitFor()
+        await focused(checks.last(), top, nav.y)
+      }
+      await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+      const last = (await button('Выбрать челлендж').boundingBox())!
+      assert.ok(last.y + last.height <= nav.y)
+      await button('Челленджи').focus()
+      await key('Enter')
+      await p.getByRole('heading', { name: 'Челленджи', exact: true }).waitFor()
+      await key('Shift+' + tab)
+      await focused(button('Новый челлендж'), nav.y, height - safeBottom)
+      await key('Enter')
+      const title = 'Прогулки после обеда ' + width
+      await p.getByLabel('Название').fill(title)
+      const target = p.getByLabel('Сколько раз')
+      await target.fill('14')
+      const reduced = 365
+      if (width === 375) {
+        await p.setViewportSize({ width, height: reduced })
+      } else {
+        // Simulate a keyboard overlay that does not change the layout viewport.
+        await p.evaluate((height) => {
+          Object.defineProperty(visualViewport, 'height', { configurable: true, value: height })
+          visualViewport!.dispatchEvent(new Event('resize'))
+        }, reduced)
+      }
+      await p.waitForFunction(
+        (limit) =>
+          Math.abs(document.querySelector('dialog')!.getBoundingClientRect().height - limit) < 1,
+        reduced - top - 12,
+      )
+      await focused(target, top, reduced - safeBottom)
+      await snap(p, 'keyboard-field-' + width)
+      for (const control of ['Легко +3', 'Средне +6', 'Сложно +9', 'Сохранить черновик']) {
+        await key(tab)
+        await focused(button(control), top, reduced - safeBottom)
+      }
+      await snap(p, 'keyboard-save-' + width)
+      if (width === 375) await p.setViewportSize({ width, height })
+      else
+        await p.evaluate(() => {
+          Reflect.deleteProperty(visualViewport!, 'height')
+          visualViewport!.dispatchEvent(new Event('resize'))
+        })
+      await p.waitForFunction(
+        (height) =>
+          Math.abs(document.querySelector('dialog')!.getBoundingClientRect().bottom - height) < 1,
+        height,
+      )
+      await focused(button('Сохранить черновик'), top, height - safeBottom)
+      await key('Enter')
+      await dialog.waitFor({ state: 'hidden' })
+      await p.getByRole('heading', { name: title }).waitFor()
+      await focused(button('Новый челлендж'), nav.y, height - safeBottom)
+      await p.close()
+    }
+    assert.deepEqual(errors, [])
+    console.log('OK: 32 items, safe areas, focus after keyboard actions, resized and overlaid keyboards')
+  } finally {
+    server.close()
+    await db.close()
+  }
+}
