@@ -1,0 +1,14 @@
+# The original planning documents remain local.
+*.docx
+*.xlsx
+.DS_Store
+.env
+.env.*
+!.env.example
+.data/
+node_modules/
+dist/
+*.log
+test-results/
+playwright-report/
+*.tsbuildinfo
