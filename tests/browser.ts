@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { checkSchedule } from './schedule-browser.js'
+import { checkProfiles } from './profiles-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -191,6 +192,7 @@ try {
   }
   assert.deepEqual(errors, [])
   await checkSchedule(browser, snap)
+  await checkProfiles(browser, snap)
   console.log(
     'OK: 7 viewport sizes, mobile workflow, profile isolation, QR, persistence, score, archive, custom habit and task challenges',
   )

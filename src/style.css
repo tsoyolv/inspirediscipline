@@ -254,6 +254,28 @@ header {
   gap: 3px;
   min-width: 0;
 }
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 3px 9px;
+  flex-wrap: wrap;
+}
+.demo-tag {
+  min-height: 40px;
+  margin-block: -3px;
+  border-radius: 12px;
+}
+.demo-tag span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 760;
+  background: #e0efe8;
+  color: #116951;
+  padding: 4px 7px 4px 10px;
+  border-radius: 20px;
+}
 .calendar {
   position: relative;
   display: block;

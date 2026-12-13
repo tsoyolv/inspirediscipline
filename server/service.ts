@@ -4,7 +4,6 @@ import {
   areas,
   catalog,
   daily,
-  done,
   finished,
   overdue,
   scheduleAt,
@@ -18,6 +17,7 @@ import {
   type PreviousSchedule,
   type Space,
   type State,
+  type StateResponse,
 } from '../shared/model.js'
 import { insert, type Database, type Query } from './db.js'
 
@@ -166,23 +166,24 @@ async function apply(q: Query, s: State, a: Action) {
   if (!i) throw new Invalid('Дело не найдено')
   if (a.type === 'mark') {
     if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
-    if (done(i, a.date) === a.done) return
+    const entry = i.log.find((e) => e.date === a.date)
+    if (Boolean(entry) === a.done) return 0
     if (i.archived) throw new Invalid('Сначала верните дело из архива')
-    if (!a.done) {
+    if (entry) {
       await q('DELETE FROM yd_entries WHERE item=$1 AND day=$2', [i.id, a.date])
-    } else {
-      if (!scheduled(i, a.date) || (i.challenge && finished(i))) {
-        throw new Invalid('Это дело не запланировано на выбранный день')
-      }
-      const rule = scheduleAt(i, a.date)
-      await q('INSERT INTO yd_entries (item,day,points,area) VALUES ($1,$2,$3,$4)', [
-        i.id,
-        a.date,
-        rule.points,
-        rule.area,
-      ])
+      return -entry.points
     }
-    return
+    if (!scheduled(i, a.date) || (i.challenge && finished(i))) {
+      throw new Invalid('Это дело не запланировано на выбранный день')
+    }
+    const rule = scheduleAt(i, a.date)
+    await q('INSERT INTO yd_entries (item,day,points,area) VALUES ($1,$2,$3,$4)', [
+      i.id,
+      a.date,
+      rule.points,
+      rule.area,
+    ])
+    return rule.points
   }
   if (i.challenge) throw new Invalid('Условия челленджа закреплены')
   if (a.type === 'moveToToday') {
@@ -216,13 +217,20 @@ async function apply(q: Query, s: State, a: Action) {
   )
 }
 
-export async function execute(db: Database, today: string, space: Space, body?: unknown) {
+export async function execute(
+  db: Database,
+  today: string,
+  space: Space,
+  body?: unknown,
+): Promise<StateResponse> {
   return db.transaction(async (q) => {
     const before = await read(q, space, today)
     if (body === undefined) return before
     const action = schema.safeParse(body)
     if (!action.success) throw new Invalid('Проверьте название, дату, время и дни недели')
-    await apply(q, before, action.data)
-    return read(q, space, today)
+    const markDelta = await apply(q, before, action.data)
+    if (markDelta === 0) return { ...before, markDelta }
+    const after = await read(q, space, today)
+    return markDelta === undefined ? after : { ...after, markDelta }
   })
 }

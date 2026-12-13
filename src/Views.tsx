@@ -162,6 +162,11 @@ export function Details({
   )
 }
 
+function pointLabel(total: number) {
+  const form = new Intl.PluralRules('ru').select(total)
+  return form === 'one' ? 'очко' : form === 'few' ? 'очка' : 'очков'
+}
+
 export function Stats({ state }: { state: State }) {
   const { total, count, level, xp, scores } = summary(state.items)
   const colors = ['#1b9476', '#8c7bd1', '#e9a23c', '#d97a96']
@@ -205,7 +210,7 @@ export function Stats({ state }: { state: State }) {
         >
           <b>
             {total}
-            <small>очков</small>
+            <small>{pointLabel(total)}</small>
           </b>
         </div>
         <div className="facts">
@@ -253,6 +258,7 @@ export function Profile({
 }) {
   const [name, setName] = useState(state.name)
   const { level, total } = summary(state.items)
+  const demo = state.space === 'demo'
   return (
     <form
       className="stack"
@@ -261,13 +267,30 @@ export function Profile({
         save({ type: 'rename', name })
       }}
     >
+      {demo && (
+        <>
+          <p>
+            Здесь собраны примеры дел и отметок. Для своих привычек откройте личный план. Оба плана
+            сохранятся на Mac.
+          </p>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => switchSpace('personal')}
+          >
+            Открыть личный план
+          </button>
+          <hr />
+        </>
+      )}
       <div className="facts">
         <span>
           <Award size={19} />
           Уровень {level}
           <b>
             <Zap size={16} />
-            {total} очков
+            {total} {pointLabel(total)}
           </b>
         </span>
       </div>
@@ -275,25 +298,28 @@ export function Profile({
         Имя
         <input required maxLength={32} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <button className="primary" disabled={busy || !name.trim()}>
+      <button
+        className={demo ? 'secondary' : 'primary'}
+        disabled={busy || !name.trim() || name.trim() === state.name}
+      >
         Сохранить
       </button>
-      <hr />
-      <h3>{state.space === 'demo' ? 'Демопрофиль' : 'Личный профиль'}</h3>
-      <p>
-        {state.space === 'demo'
-          ? 'Здесь есть примеры дел и отметок. Для своих привычек откройте отдельный личный план.'
-          : 'Ваши дела хранятся на компьютере отдельно от демопрофиля.'}{' '}
-        При переключении оба плана сохранятся.
-      </p>
-      <button
-        type="button"
-        className="secondary"
-        disabled={busy}
-        onClick={() => switchSpace(state.space === 'demo' ? 'personal' : 'demo')}
-      >
-        {state.space === 'demo' ? 'Открыть личный план' : 'Вернуться в демо'}
-      </button>
+      {!demo && (
+        <>
+          <hr />
+          <p>
+            Личный план хранится на Mac отдельно от демопрофиля. При переключении оба плана сохранятся.
+          </p>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => switchSpace('demo')}
+          >
+            Вернуться в демо
+          </button>
+        </>
+      )}
     </form>
   )
 }

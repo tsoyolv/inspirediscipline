@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  done,
   istanbulDate,
   msToMidnight,
   summary,
@@ -21,31 +22,29 @@ import {
   type LocalChallenge,
   type Space,
   type State,
+  type StateResponse,
 } from '../shared/model.js'
 import { Dashboard, Library } from './Dashboard.js'
 import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import { formatDay, Sheet } from './ui.js'
+import { initialSpace, local, phoneKey, rememberSpace } from './session.js'
 import '@fontsource-variable/manrope'
 import './style.css'
 
 const pages = { day: 'Сегодня', items: 'Мои дела', challenges: 'Челленджи', stats: 'Прогресс' }
 const navIcons = { day: CalendarDays, items: LayoutList, challenges: Trophy, stats: ChartNoAxesColumn }
 type Page = keyof typeof pages
+type Mark = Extract<Action, { type: 'mark' }>
 type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-const local = ['127.0.0.1', 'localhost'].includes(location.hostname)
-if (!local && location.hash.length > 1) {
-  sessionStorage.setItem('key', location.hash.slice(1))
-  history.replaceState(null, '', location.pathname)
-}
-async function request(space: Space, action?: Action): Promise<State> {
+async function request(space: Space, action?: Action): Promise<StateResponse> {
   const headers: Record<string, string> = {}
-  if (!local) headers.authorization = 'Bearer ' + sessionStorage.getItem('key')
+  if (phoneKey) headers.authorization = 'Bearer ' + phoneKey
   if (action) headers['Content-Type'] = 'application/json'
   const response = await fetch('/api/state?space=' + space, {
     method: action ? 'POST' : 'GET',
@@ -66,12 +65,17 @@ function App() {
   const [modal, setModal] = useState<Modal>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<{ message: string; mark?: Mark }>()
   const updating = useRef(false)
-  const space = useRef<Space>(localStorage.getItem('space') === 'personal' ? 'personal' : 'demo')
+  const space = useRef<Space>(initialSpace)
+  const changes = useRef<BroadcastChannel | null>(null)
+  const pendingRefresh = useRef(false)
   const lastDay = useRef(date)
   const sequence = useRef(0)
 
+  function notify(message: string, mark?: Mark) {
+    setToast({ message, mark })
+  }
   function navigate(next: Page) {
     setPage(next)
     if (next === 'day') setDate(lastDay.current)
@@ -82,9 +86,30 @@ function App() {
     lastDay.current = current.today
     setDate((d) => (d === old || switching ? current.today : d))
     setState(current)
+    // Another tab can undo a mark while its confirmation is still on screen.
+    setToast((notice) => {
+      const mark = notice?.mark
+      if (!mark) return notice
+      const item = current.items.find((i) => i.id === mark.id)
+      return item && done(item, mark.date) === mark.done ? notice : undefined
+    })
   }
-  async function load(next: Space = space.current, switching = false) {
+  function finishUpdate() {
+    updating.current = false
+    setBusy(false)
+    if (pendingRefresh.current) {
+      pendingRefresh.current = false
+      load()
+    }
+  }
+  async function load(next: Space = space.current) {
     if (updating.current) return
+    const switching = next !== space.current
+    if (switching) {
+      updating.current = true
+      setBusy(true)
+      setToast(undefined)
+    }
     const id = ++sequence.current
     try {
       const current = await request(next)
@@ -93,16 +118,25 @@ function App() {
       setError('')
       if (switching) {
         space.current = next
-        localStorage.setItem('space', next)
+        rememberSpace(next)
         setModal(undefined)
         navigate('day')
       }
     } catch (e) {
       if (sequence.current === id) setError((e as Error).message)
+    } finally {
+      if (switching) finishUpdate()
     }
   }
   useEffect(() => {
     load()
+    if ('BroadcastChannel' in window) {
+      changes.current = new BroadcastChannel('discipline-state')
+      changes.current.onmessage = ({ data }) => {
+        if (updating.current) pendingRefresh.current = true
+        else if (data === space.current) load()
+      }
+    }
     const refresh = () => {
       if (!document.hidden) load()
     }
@@ -119,6 +153,7 @@ function App() {
     scheduleMidnight()
     const timer = setInterval(refresh, 30000)
     return () => {
+      changes.current?.close()
       clearInterval(timer)
       clearTimeout(midnight)
       window.removeEventListener('focus', refresh)
@@ -127,7 +162,7 @@ function App() {
   }, [])
   useEffect(() => {
     if (!toast) return
-    const timer = setTimeout(() => setToast(''), 1700)
+    const timer = setTimeout(() => setToast(undefined), 1700)
     return () => clearTimeout(timer)
   }, [toast])
   async function act(a: Action) {
@@ -137,14 +172,15 @@ function App() {
     setBusy(true)
     setError('')
     try {
-      const next = await request(space.current, a)
+      const { markDelta, ...next } = await request(space.current, a)
       showState(next)
       setModal(undefined)
+      if (markDelta !== 0) changes.current?.postMessage(next.space)
       if (a.type === 'create' || a.type === 'edit') {
         if (page === 'day') {
           setDate(firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date))
         } else if (page !== 'items') navigate('items')
-        setToast(
+        notify(
           a.type === 'edit'
             ? 'Изменения сохранены'
             : a.plan.kind === 'task'
@@ -154,35 +190,28 @@ function App() {
       }
       if (a.type === 'moveToToday') {
         setDate(next.today)
-        setToast('Задача перенесена на сегодня')
+        notify('Задача перенесена на сегодня')
       }
       if (a.type === 'draft' || a.type === 'publish') {
         navigate('challenges')
-        setToast(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
+        notify(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
       }
       if (a.type === 'join') {
         navigate('day')
         const joined = next.items.find((i) => i.challenge === a.challenge)
         if (joined) setDate(firstDay(joined, next.today))
-        setToast('Челлендж добавлен в план')
+        notify('Челлендж добавлен в план')
       }
-      if (a.type === 'rename') setToast('Имя сохранено')
-      if (a.type === 'archive') setToast(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
+      if (a.type === 'rename') notify('Имя сохранено')
+      if (a.type === 'archive') notify(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
       if (a.type === 'mark') {
-        const points = summary(next.items).total - summary(state!.items).total
-        setToast(
-          a.done && points > 0
-            ? 'Выполнено! +' + points + ' ⚡'
-            : a.done
-              ? 'Уже выполнено'
-              : 'Отметка снята',
-        )
+        if (a.done) notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', a)
+        else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', a)
       }
     } catch (e) {
       setError((e as Error).message)
     } finally {
-      updating.current = false
-      setBusy(false)
+      finishUpdate()
     }
   }
   if (!state)
@@ -267,7 +296,9 @@ function App() {
         : modal?.type === 'phone'
           ? 'Открыть на телефоне'
           : modal?.type === 'profile'
-            ? 'Мой профиль'
+            ? state.space === 'demo'
+              ? 'Демопрофиль'
+              : 'Личный профиль'
             : item?.challenge
               ? 'Челлендж'
               : item?.kind === 'habit'
@@ -306,7 +337,20 @@ function App() {
       <main>
         <header>
           <div className="heading">
-            <h1>{day && !selected ? formatDay(date) : pages[page]}</h1>
+            <div className="page-title">
+              <h1>{day && !selected ? formatDay(date) : pages[page]}</h1>
+              {state.space === 'demo' && (
+                <button
+                  className="mobile-only demo-tag"
+                  aria-haspopup="dialog"
+                  onClick={() => setModal({ type: 'profile' })}
+                >
+                  <span>
+                    Демо <ChevronDown size={14} aria-hidden="true" />
+                  </span>
+                </button>
+              )}
+            </div>
             {day && (
               <div className="date-nav">
                 <label className="calendar">
@@ -376,7 +420,7 @@ function App() {
       </main>
       {toast && (
         <div className="toast" role="status">
-          {toast}
+          {toast.message}
         </div>
       )}
       {modal && (
@@ -410,7 +454,7 @@ function App() {
             />
           )}
           {modal.type === 'profile' && (
-            <Profile state={state} busy={busy} save={act} switchSpace={(s) => load(s, true)} />
+            <Profile state={state} busy={busy} save={act} switchSpace={load} />
           )}
           {modal.type === 'phone' && <Phone />}
           {modal.type === 'detail' && item && (

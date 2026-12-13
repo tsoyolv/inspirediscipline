@@ -83,7 +83,9 @@ test('Проверка формы на сервере и расписание н
 test('Повторная отметка из другой вкладки, изменение сложности, отмена и архив', async () => {
   const [i] = (await act()).items
   const mark = { type: 'mark', id: i.id, date: today, done: true }
-  await Promise.all([act(mark), act(mark)])
+  const results = await Promise.all([act(mark), act(mark)])
+  assert.deepEqual(results.map((result) => result.markDelta).sort(), [0, 6])
+  assert.equal((await act()).markDelta, undefined)
   assert.equal(summary((await act()).items).total, 6)
   const edited = await act({ type: 'edit', id: i.id, plan: { ...plan, points: 9, area: 'work' } })
   assert.equal(summary(edited.items).scores.learning, 6)
@@ -92,6 +94,8 @@ test('Повторная отметка из другой вкладки, изм
   assert.equal(scheduled(archived.items[0], shift(today, 1)), false)
   await act({ type: 'archive', id: i.id, archived: false })
   const cleared = await act({ ...mark, done: false })
+  assert.equal(cleared.markDelta, -6)
+  assert.equal((await act({ ...mark, done: false })).markDelta, 0)
   assert.equal(summary(cleared.items).total, 0)
   assert.equal(done(cleared.items[0], today), false)
 })

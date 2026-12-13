@@ -63,6 +63,10 @@ export interface State {
   items: Item[]
   challenges: LocalChallenge[]
 }
+export interface StateResponse extends State {
+  /** Points changed by this mark request only. A repeated request changes nothing. */
+  markDelta?: number
+}
 export interface ChallengeSpec {
   plan: Plan
   description: string
