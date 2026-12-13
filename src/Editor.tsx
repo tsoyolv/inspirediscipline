@@ -5,6 +5,7 @@ import {
   daily,
   symbols,
   weekdays,
+  type Action,
   type Area,
   type Item,
   type Plan,
@@ -14,7 +15,12 @@ import { Icon, iconTitle, Tabs } from './ui.js'
 import { requestId } from './api.js'
 
 type EditorProps = { date: string; busy: boolean } & (
-  | { mode: 'plan'; item?: Item; kind: Plan['kind']; save: (p: Plan, id: string) => void }
+  | {
+      mode: 'plan'
+      item?: Item
+      kind: Plan['kind']
+      save: (a: Extract<Action, { type: 'create' | 'edit' }>, id: string) => void
+    }
   | { mode: 'challenge'; draft?: ChallengeSpec; save: (c: ChallengeSpec, id: string) => void }
 )
 export function Editor(props: EditorProps) {
@@ -23,6 +29,8 @@ export function Editor(props: EditorProps) {
   const { date, busy } = props
   const challenge = props.mode === 'challenge'
   const item = !challenge ? props.item : undefined
+  // Background reads can update the item while this form still contains its previous values.
+  const [original] = useState(item)
   const kind = !challenge ? props.kind : 'habit'
   const draft = challenge ? props.draft : undefined
   const [target, setTarget] = useState(String(draft?.plan.kind === 'habit' ? draft.target : 7))
@@ -76,7 +84,13 @@ export function Editor(props: EditorProps) {
             },
             id,
           )
-        else props.save(cleaned, id)
+        else
+          props.save(
+            original
+              ? { type: 'edit', id: original.id, version: original.version, plan: cleaned }
+              : { type: 'create', plan: cleaned },
+            id,
+          )
       }}
     >
       {!item && (
@@ -247,13 +261,15 @@ export function Editor(props: EditorProps) {
       )}
       <button className="primary" type="submit" disabled={busy}>
         <Check size={19} />
-        {challenge
-          ? 'Сохранить черновик'
-          : item
-            ? 'Сохранить'
-            : habit
-              ? 'Создать привычку'
-              : 'Создать задачу'}
+        {busy
+          ? 'Сохраняем…'
+          : challenge
+            ? 'Сохранить черновик'
+            : item
+              ? 'Сохранить'
+              : habit
+                ? 'Создать привычку'
+                : 'Создать задачу'}
       </button>
     </form>
   )

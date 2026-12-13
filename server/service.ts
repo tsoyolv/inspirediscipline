@@ -4,6 +4,7 @@ import {
   areas,
   catalog,
   daily,
+  EditConflict,
   finished,
   overdue,
   scheduleAt,
@@ -51,14 +52,14 @@ const spec = z
   .refine((c) => c.plan.kind === 'habit' || c.target === 1)
 const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('create'), plan }),
-  z.object({ type: z.literal('edit'), id, plan }),
+  z.object({ type: z.literal('edit'), id, version, plan }),
   z.object({ type: z.literal('moveToToday'), id, date }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
   z.object({ type: z.literal('mark'), id, date, done: z.boolean() }),
   z.object({ type: z.literal('draft'), spec, previous: z.object({ id, version }).optional() }),
   z.object({ type: z.literal('publish'), id, version }),
   z.object({ type: z.literal('join'), challenge: text(60) }),
-  z.object({ type: z.literal('rename'), name: text(32) }),
+  z.object({ type: z.literal('rename'), name: text(32), previous: text(32) }),
 ])
 
 async function read(q: Query, space: Space, today: string): Promise<State> {
@@ -66,7 +67,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     space,
   ])
   const items = await q<Item>(
-    `SELECT id, title, kind, icon, area, points, days, start_day::text AS date,
+    `SELECT id, version, title, kind, icon, area, points, days, start_day::text AS date,
     at_time AS time, challenge, target, archived FROM yd_items WHERE owner=$1 ORDER BY seq`,
     [space],
   )
@@ -108,6 +109,7 @@ async function rememberSchedule(q: Query, item: Item, today: string) {
 
 async function apply(q: Query, s: State, a: Action) {
   if (a.type === 'rename') {
+    if (s.name !== a.previous) throw new EditConflict('Имя уже изменили. Ваш вариант остался в поле.', s)
     await q('UPDATE yd_profiles SET name=$1 WHERE id=$2', [a.name, s.space])
     return
   }
@@ -190,17 +192,21 @@ async function apply(q: Query, s: State, a: Action) {
     if (i.date !== a.date || !overdue(i, s.today))
       throw new Invalid('Срок или состояние задачи изменились. Обновите план.')
     await rememberSchedule(q, i, s.today)
-    await q('UPDATE yd_items SET start_day=$2 WHERE id=$1', [i.id, s.today])
+    await q('UPDATE yd_items SET start_day=$2, version=version+1 WHERE id=$1', [i.id, s.today])
     return
   }
   if (a.type === 'archive') {
     if (i.archived === a.archived) return
     if (i.kind === 'habit') await rememberSchedule(q, i, s.today)
-    await q('UPDATE yd_items SET archived=$1 WHERE id=$2', [a.archived, i.id])
+    await q('UPDATE yd_items SET archived=$1, version=version+1 WHERE id=$2', [a.archived, i.id])
     return
   }
   const p = a.plan
-  if (p.kind !== i.kind || i.archived || (i.kind === 'task' && i.log.length && i.date !== p.date)) {
+  // read() holds the profile lock until the edit and its schedule history commit.
+  if (i.archived) throw new EditConflict('Дело уже в архиве. Сначала верните его в план.', s)
+  if (a.version !== i.version)
+    throw new EditConflict('Дело уже изменили. Ваши правки остались в форме.', s)
+  if (p.kind !== i.kind || (i.kind === 'task' && i.log.length && i.date !== p.date)) {
     throw new Invalid('Для переноса выполненной задачи сначала снимите отметку')
   }
   if (
@@ -212,7 +218,8 @@ async function apply(q: Query, s: State, a: Action) {
     await rememberSchedule(q, i, s.today)
   }
   await q(
-    `UPDATE yd_items SET title=$2,icon=$3,area=$4,points=$5,days=$6,start_day=$7,at_time=$8 WHERE id=$1`,
+    `UPDATE yd_items SET title=$2,icon=$3,area=$4,points=$5,days=$6,start_day=$7,at_time=$8,
+     version=version+1 WHERE id=$1`,
     [i.id, p.title, p.icon, p.area, p.points, p.days, p.date, p.time],
   )
 }
@@ -228,7 +235,11 @@ export async function execute(
     const before = await read(q, space, today)
     if (body === undefined) return before
     const action = schema.safeParse(body)
-    if (!action.success) throw new Invalid('Проверьте название, дату, время и дни недели')
+    if (!action.success) {
+      if (action.error.issues.some(({ path }) => path[0] === 'version' || path[0] === 'previous'))
+        throw new Invalid('Форма устарела. Обновите страницу и откройте её заново.')
+      throw new Invalid('Проверьте название, дату, время и дни недели')
+    }
     if (requestId !== undefined) {
       if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId))
         throw new Invalid('Некорректный идентификатор запроса')

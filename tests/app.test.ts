@@ -7,6 +7,7 @@ import { connect, initialize, type Database } from '../server/db.js'
 import { execute, Invalid } from '../server/service.js'
 import {
   done,
+  EditConflict,
   firstDay,
   finished,
   istanbulDate,
@@ -87,7 +88,12 @@ test('Повторная отметка из другой вкладки, изм
   assert.deepEqual(results.map((result) => result.markDelta).sort(), [0, 6])
   assert.equal((await act()).markDelta, undefined)
   assert.equal(summary((await act()).items).total, 6)
-  const edited = await act({ type: 'edit', id: i.id, plan: { ...plan, points: 9, area: 'work' } })
+  const edited = await act({
+    type: 'edit',
+    id: i.id,
+    version: i.version,
+    plan: { ...plan, points: 9, area: 'work' },
+  })
   assert.equal(summary(edited.items).scores.learning, 6)
   const archived = await act({ type: 'archive', id: i.id, archived: true })
   assert.equal(scheduled(archived.items[0], today), true)
@@ -184,7 +190,7 @@ test('Черновик можно изменить только в своём п
   assert.equal(firstDay(i, today), shift(today, 1))
   const mark = { type: 'mark', done: true, id: i.id }
   await assert.rejects(act({ ...mark, date: today }), Invalid)
-  await assert.rejects(act({ type: 'edit', id: i.id, plan }), Invalid)
+  await assert.rejects(act({ type: 'edit', id: i.id, version: i.version, plan }), Invalid)
   for (const n of [1, 3]) {
     const date = shift(today, n)
     await act({ ...mark, date }, date)
@@ -215,15 +221,15 @@ test('Разовая задача в челлендже начинается н�
   assert.equal(summary([reopened]).total, 0)
 })
 test('Новые дни, время и очки не переписывают пропуски и старые начисления', async () => {
-  const { id } = (await act({ type: 'create', plan })).items.at(-1)!
+  const { id, version } = (await act({ type: 'create', plan })).items.at(-1)!
   const d = (offset: number) => shift(today, offset)
   const mark = (offset: number) => ({ type: 'mark', done: true, id, date: d(offset) })
   await act(mark(0))
   const revised = { ...plan, date: d(4), days: [2, 4], time: '17:10', points: 9, area: 'health' }
-  await act({ type: 'edit', id, plan: revised }, d(4))
-  const edited = (await act({ type: 'edit', id, plan: { ...revised, days: [2, 4, 5] } }, d(4))).items.at(
-    -1,
-  )!
+  const first = (await act({ type: 'edit', id, version, plan: revised }, d(4))).items.at(-1)!
+  const edited = (
+    await act({ type: 'edit', id, version: first.version, plan: { ...revised, days: [2, 4, 5] } }, d(4))
+  ).items.at(-1)!
   assert.equal(edited.previous.length, 1)
   assert.deepEqual(
     [0, 1, 2, 3, 4, 5, 6].map((n) => scheduled(edited, d(n))),
@@ -254,13 +260,17 @@ test('Новые дни, время и очки не переписывают п
 })
 test('Перенос сохраняет старые сроки и не затирает изменения другой вкладки', async () => {
   const task = { ...plan, kind: 'task', days: [] }
-  const { id } = (await act({ type: 'create', plan: task })).items.at(-1)!
+  const { id, version } = (await act({ type: 'create', plan: task })).items.at(-1)!
   const tomorrow = shift(today, 1)
   const move = { type: 'moveToToday', id, date: today }
   await assert.rejects(act(move), Invalid)
   const changed = { ...task, title: 'Новое название', time: '19:00' }
-  await act({ type: 'edit', id, plan: changed }, tomorrow)
+  const updated = (await act({ type: 'edit', id, version, plan: changed }, tomorrow)).items.at(-1)!
   const moved = (await act(move, tomorrow)).items.at(-1)!
+  await assert.rejects(
+    act({ type: 'edit', id, version: updated.version, plan: changed }, tomorrow),
+    EditConflict,
+  )
   assert.equal(moved.title, changed.title)
   assert.equal(moved.date, tomorrow)
   assert.equal(moved.time, changed.time)
@@ -297,7 +307,7 @@ test('Просроченная задача челленджа сохраняе�
 })
 test('Перезапуск сохраняет данные на диске', async () => {
   await act({ type: 'draft', spec: { plan, description: 'Черновик после перезапуска', target: 7 } })
-  const snapshot = await act({ type: 'rename', name: 'Тест' })
+  const snapshot = await act({ type: 'rename', previous: (await act()).name, name: 'Тест' })
   await db.close()
   db = await connect(dir)
   await initialize(db, today)
@@ -318,8 +328,8 @@ test('Повтор запроса после обрыва связи не соз
   const pair = await Promise.all([send(), send()])
   assert.equal(pair.filter((r) => r.replayed).length, 1)
   assert.ok(pair.every((r) => r.items.length === count + 1))
-  const id = pair[0].items.at(-1)!.id
-  const edit = { type: 'edit', id, plan: { ...plan, title: 'Прогулка в парке' } }
+  const { id, version } = pair[0].items.at(-1)!
+  const edit = { type: 'edit', id, version, plan: { ...plan, title: 'Прогулка в парке' } }
   await act(edit)
   await assert.rejects(execute(db, today, 'personal', edit, key), Invalid)
   assert.ok(!(await execute(db, today, 'demo', create, key)).replayed)
@@ -339,4 +349,33 @@ test('Повтор запроса после обрыва связи не соз
   assert.equal(delayed.items.at(-1)!.log.length, 0)
   const separate = await execute(db, today, 'personal', create, 'c'.repeat(32))
   assert.equal(separate.items.length, count + 2)
+})
+
+test('Две формы не перезаписывают друг друга, отметки не мешают править дело', async () => {
+  const { id, version } = (await act({ type: 'create', plan })).items.at(-1)!
+  await act({ type: 'mark', id, date: today, done: true })
+  const update = { type: 'edit', id, version, plan: { ...plan, title: 'Из первой вкладки' } }
+  await assert.rejects(act({ type: 'edit', id, plan }), /Обновите страницу/)
+  await assert.rejects(act({ type: 'rename', name: 'Имя' }), /Обновите страницу/)
+  const responses = await Promise.allSettled([
+    act(update),
+    act({ ...update, plan: { ...plan, title: 'Из другой вкладки', time: '10:00' } }),
+  ])
+  assert.equal(responses.filter((r) => r.status === 'fulfilled').length, 1)
+  const rejected = responses.find((r) => r.status === 'rejected')
+  assert.ok(rejected?.reason instanceof EditConflict)
+  const actual = await act()
+  assert.deepEqual(rejected.reason.current, actual)
+  const item = actual.items.at(-1)!
+  assert.equal(item.version, version + 1)
+  assert.equal(item.log.length, 1)
+  const old = { ...update, version: item.version }
+  await act({ type: 'archive', id, archived: true })
+  await assert.rejects(act(old), EditConflict)
+  await act({ type: 'archive', id, archived: false })
+  await assert.rejects(act(old), EditConflict)
+  const previous = actual.name
+  await act({ type: 'rename', previous, name: 'Первое имя' })
+  await assert.rejects(act({ type: 'rename', previous, name: 'Второе имя' }), EditConflict)
+  assert.equal((await act()).name, 'Первое имя')
 })

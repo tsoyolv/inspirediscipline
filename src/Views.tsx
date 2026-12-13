@@ -21,6 +21,7 @@ import {
 } from '../shared/model.js'
 import { Bar, formatDay, Icon, Points, repeatLabel } from './ui.js'
 import type { Actions } from './Dashboard.js'
+import { requestId } from './api.js'
 
 export function Details({
   state,
@@ -253,10 +254,12 @@ export function Profile({
 }: {
   state: State
   busy: boolean
-  save: (a: Action) => void
+  save: (a: Action, id: string) => void
   switchSpace: (s: Space) => void
 }) {
-  const [name, setName] = useState(state.name)
+  const [previous] = useState(state.name)
+  const [name, setName] = useState(previous)
+  const [id] = useState(requestId)
   const { level, total } = summary(state.items)
   const demo = state.space === 'demo'
   return (
@@ -264,7 +267,7 @@ export function Profile({
       className="stack"
       onSubmit={(e) => {
         e.preventDefault()
-        save({ type: 'rename', name })
+        save({ type: 'rename', name, previous }, id)
       }}
     >
       {demo && (
@@ -300,9 +303,9 @@ export function Profile({
       </label>
       <button
         className={demo ? 'secondary' : 'primary'}
-        disabled={busy || !name.trim() || name.trim() === state.name}
+        disabled={busy || !name.trim() || name.trim() === previous}
       >
-        Сохранить
+        {busy ? 'Подождите…' : 'Сохранить'}
       </button>
       {!demo && (
         <>

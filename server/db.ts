@@ -130,6 +130,7 @@ export async function initialize(db: Database, today: string) {
       challenge text, target int NOT NULL CHECK (target > 0),
       archived boolean NOT NULL DEFAULT false, seq bigserial, UNIQUE (owner,challenge)
     )`)
+    await q('ALTER TABLE yd_items ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1')
     await q(`CREATE TABLE IF NOT EXISTS yd_entries (
       item uuid REFERENCES yd_items, day date NOT NULL,
       points int NOT NULL CHECK (points IN (3,6,9)), area text NOT NULL,

@@ -837,6 +837,9 @@ dialog::backdrop {
   backdrop-filter: blur(3px);
 }
 .sheet {
+  border: 0;
+  margin: 0;
+  min-width: 0;
   padding: 15px var(--side) calc(24px + var(--safe-bottom));
 }
 .sheet-heading {
@@ -1031,6 +1034,13 @@ main > .alert {
   min-height: 44px;
   padding: 0 10px;
   border-radius: 12px;
+}
+.alert .reset-form {
+  display: block;
+  min-height: 42px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 780;
 }
 @media (max-width: 365px) {
   :root {

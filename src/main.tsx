@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import {
   done,
+  EditConflict,
   istanbulDate,
   msToMidnight,
   summary,
@@ -42,13 +43,14 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-type Failure = { message: string; refresh?: boolean; retry?: Write }
+type Failure = { message: string; refresh?: boolean; retry?: Write; conflict?: boolean }
 
 function App() {
   const [state, setState] = useState<State>()
   const [date, setDate] = useState(istanbulDate())
   const [page, setPage] = useState<Page>('day')
   const [modal, showModal] = useState<Modal>()
+  const [formKey, setFormKey] = useState(0)
   const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ message: string; mark?: Mark }>()
@@ -218,6 +220,11 @@ function App() {
       }
       if (replayed) notify('Уже сохранено')
     } catch (e) {
+      if (e instanceof EditConflict) {
+        showState(e.current)
+        setError({ message: e.message, conflict: true })
+        return
+      }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
       setError({
         message: (e as Error).message,
@@ -288,7 +295,20 @@ function App() {
   const retry = error?.retry
   const alert = error && (
     <div className="alert" role="alert">
-      <span>{error.message}</span>
+      <span>
+        {error.message}
+        {error.conflict && !item?.archived && (
+          <button
+            className="reset-form"
+            onClick={() => {
+              setError(undefined)
+              setFormKey((value) => value + 1)
+            }}
+          >
+            Сбросить мои правки
+          </button>
+        )}
+      </span>
       {retry && (
         <button className="retry" onClick={() => act(retry.action, retry.id)}>
           Повторить
@@ -440,7 +460,7 @@ function App() {
         </div>
       )}
       {modal && (
-        <Sheet title={dialogTitle} close={close} key={modal.type}>
+        <Sheet title={dialogTitle} busy={busy} close={close} key={modal.type + formKey}>
           {alert}
           {modal.type === 'editor' && (
             <Editor
@@ -449,9 +469,7 @@ function App() {
               kind={modal.kind}
               date={day ? date : state.today}
               busy={busy}
-              save={(plan, id) =>
-                act(item ? { type: 'edit', id: item.id, plan } : { type: 'create', plan }, id)
-              }
+              save={act}
             />
           )}
           {modal.type === 'challenge' && (

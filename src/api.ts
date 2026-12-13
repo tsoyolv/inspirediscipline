@@ -1,4 +1,10 @@
-import type { Action, Space, StateResponse } from '../shared/model.js'
+import {
+  EditConflict,
+  type Action,
+  type Space,
+  type State,
+  type StateResponse,
+} from '../shared/model.js'
 import { phoneKey } from './session.js'
 
 export type Write = { action: Action; id: string }
@@ -21,7 +27,7 @@ export async function request(space: Space, write?: Write): Promise<StateRespons
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   let response: Response
-  let result: StateResponse & { error?: string }
+  let result: StateResponse | { error: string; current?: State }
   try {
     response = await fetch('/api/state?space=' + space, {
       method: write ? 'POST' : 'GET',
@@ -41,6 +47,10 @@ export async function request(space: Space, write?: Write): Promise<StateRespons
   } finally {
     clearTimeout(timer)
   }
-  if (!response.ok) throw new Error(result.error || 'Не удалось загрузить данные')
+  if ('error' in result) {
+    if (response.status === 409 && result.current) throw new EditConflict(result.error, result.current)
+    throw new Error(result.error)
+  }
+  if (!response.ok) throw new Error('Не удалось загрузить данные')
   return result
 }

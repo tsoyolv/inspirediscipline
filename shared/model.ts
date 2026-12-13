@@ -50,6 +50,7 @@ export interface PreviousSchedule extends Schedule {
 }
 export interface Item extends Plan {
   id: string
+  version: number
   challenge: string | null
   target: number
   archived: boolean
@@ -62,6 +63,14 @@ export interface State {
   name: string
   items: Item[]
   challenges: LocalChallenge[]
+}
+export class EditConflict extends Error {
+  constructor(
+    message: string,
+    readonly current: State,
+  ) {
+    super(message)
+  }
 }
 export interface StateResponse extends State {
   /** Points changed by this mark request only. A repeated request changes nothing. */
@@ -125,14 +134,14 @@ export const catalog: Challenge[] = [
 ]
 export type Action =
   | { type: 'create'; plan: Plan }
-  | { type: 'edit'; id: string; plan: Plan }
+  | { type: 'edit'; id: string; version: number; plan: Plan }
   | { type: 'moveToToday'; id: string; date: string }
   | { type: 'archive'; id: string; archived: boolean }
   | { type: 'mark'; id: string; date: string; done: boolean }
   | { type: 'draft'; spec: ChallengeSpec; previous?: Pick<LocalChallenge, 'id' | 'version'> }
   | { type: 'publish'; id: string; version: number }
   | { type: 'join'; challenge: string }
-  | { type: 'rename'; name: string }
+  | { type: 'rename'; name: string; previous: string }
 
 export function istanbulDate(now = new Date()) {
   return new Intl.DateTimeFormat('sv-SE', {

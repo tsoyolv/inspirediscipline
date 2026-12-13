@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { istanbulDate } from '../shared/model.js'
+import { EditConflict, istanbulDate } from '../shared/model.js'
 import type { Database } from './db.js'
 import { execute, Invalid } from './service.js'
 
@@ -88,6 +88,7 @@ export function createApp(
       }
       json(404, { error: 'Страница не найдена' })
     } catch (e) {
+      if (e instanceof EditConflict) return json(409, { error: e.message, current: e.current })
       if (e instanceof Invalid) return json(400, { error: e.message })
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return json(404, { error: 'Файл не найден' })
       console.error(e)

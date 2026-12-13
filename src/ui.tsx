@@ -81,10 +81,12 @@ export function Bar({ n, total }: { n: number; total: number }) {
 }
 export function Sheet({
   title,
+  busy,
   close,
   children,
 }: {
   title: string
+  busy: boolean
   close: () => void
   children: ReactNode
 }) {
@@ -133,12 +135,16 @@ export function Sheet({
     <dialog
       ref={ref}
       aria-labelledby="modal-heading"
-      onCancel={close}
+      aria-busy={busy}
+      onCancel={(event) => {
+        if (busy) event.preventDefault()
+        else close()
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close()
+        if (!busy && e.target === e.currentTarget) close()
       }}
     >
-      <div className="sheet">
+      <fieldset className="sheet" disabled={busy}>
         <div className="sheet-heading">
           <h2 id="modal-heading">{title}</h2>
           <button aria-label="Закрыть" className="round" onClick={close}>
@@ -146,7 +152,7 @@ export function Sheet({
           </button>
         </div>
         {children}
-      </div>
+      </fieldset>
     </dialog>
   )
 }
