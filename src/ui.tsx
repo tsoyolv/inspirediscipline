@@ -1,0 +1,223 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import {
+  Apple,
+  Bike,
+  BookOpen,
+  BriefcaseBusiness,
+  Check,
+  ChevronRight,
+  Clock3,
+  Coffee,
+  Dumbbell,
+  Flame,
+  Footprints,
+  GlassWater,
+  Heart,
+  Moon,
+  Music,
+  Pencil,
+  Phone,
+  Sprout,
+  Sun,
+  Target,
+  Trophy,
+  X,
+  Zap,
+} from 'lucide-react'
+import {
+  areas,
+  done,
+  finished,
+  scheduled,
+  streak,
+  weekdays,
+  type Item,
+  type SymbolName,
+} from '../shared/model.js'
+
+const icons = {
+  water: [GlassWater, 'blue', 'Вода'],
+  sport: [Dumbbell, 'orange', 'Спорт'],
+  book: [BookOpen, 'purple', 'Книга'],
+  walk: [Footprints, 'green', 'Шаги'],
+  work: [BriefcaseBusiness, 'yellow', 'Работа'],
+  phone: [Phone, 'pink', 'Звонок'],
+  moon: [Moon, 'purple', 'Сон'],
+  sun: [Sun, 'yellow', 'Солнце'],
+  music: [Music, 'blue', 'Музыка'],
+  heart: [Heart, 'pink', 'Сердце'],
+  plant: [Sprout, 'green', 'Растение'],
+  bike: [Bike, 'blue', 'Велосипед'],
+  coffee: [Coffee, 'orange', 'Кофе'],
+  pencil: [Pencil, 'purple', 'Учёба'],
+  apple: [Apple, 'pink', 'Питание'],
+  goal: [Target, 'orange', 'Цель'],
+} as const
+export const iconTitle = (name: SymbolName) => icons[name][2]
+export function Icon({ name }: { name: SymbolName }) {
+  const [Picture, style] = icons[name]
+  return (
+    <span className={'icon ' + style}>
+      <Picture aria-hidden="true" size={23} strokeWidth={2} />
+    </span>
+  )
+}
+export const formatDay = (
+  day: string,
+  opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' },
+) => new Date(day).toLocaleDateString('ru-RU', { ...opts, timeZone: 'UTC' })
+export const repeatLabel = (days: number[]) =>
+  days.length === 7 ? 'Каждый день' : days.map((d) => weekdays[d - 1]).join(', ')
+export const percent = (n: number, total: number) =>
+  total ? Math.min(100, Math.round((100 * n) / total)) : 0
+export function Bar({ n, total }: { n: number; total: number }) {
+  return (
+    <div className="bar" aria-hidden="true">
+      <div style={{ width: percent(n, total) + '%' }} />
+    </div>
+  )
+}
+export function Sheet({
+  title,
+  close,
+  children,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="modal-heading"
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+    >
+      <div className="sheet">
+        <div className="sheet-heading">
+          <h2 id="modal-heading">{title}</h2>
+          <button aria-label="Закрыть" className="round" onClick={close}>
+            <X size={20} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+export function Tabs<T extends string>({
+  labels,
+  value,
+  select,
+}: {
+  labels: Record<T, string>
+  value: T
+  select: (value: T) => void
+}) {
+  return (
+    <div className="tabs">
+      {(Object.keys(labels) as T[]).map((key) => (
+        <button key={key} type="button" aria-pressed={key === value} onClick={() => select(key)}>
+          {labels[key]}
+        </button>
+      ))}
+    </div>
+  )
+}
+export function Points({ value }: { value: number }) {
+  return (
+    <span className="points">
+      <Zap size={15} strokeWidth={2.2} fill="currentColor" />+{value}
+    </span>
+  )
+}
+export function ItemRow({
+  item,
+  date,
+  today,
+  open,
+  onMark,
+  busy,
+}: {
+  item: Item
+  date?: string
+  today: string
+  open: () => void
+  onMark?: () => void
+  busy: boolean
+}) {
+  const checked = !!date && done(item, date)
+  const count = streak(item, date && date < today ? date : today)
+  const label = item.challenge ? 'Челлендж' : item.kind === 'habit' ? 'Привычка' : 'Задача'
+  const amount = item.log.find((e) => e.date === date)?.points ?? item.points
+  return (
+    <div className={'item' + (checked ? ' complete' : '')}>
+      <button className="item-open" onClick={open}>
+        <Icon name={item.icon} />
+        <span className="grow">
+          <strong>{item.title}</strong>
+          <span className="meta">
+            {date ? (
+              <>
+                {item.time && (
+                  <span>
+                    <Clock3 size={13} />
+                    {item.time}
+                  </span>
+                )}
+                {item.challenge && (
+                  <span className="trophy">
+                    <Trophy size={14} />
+                    {item.log.length}/{item.target}
+                  </span>
+                )}
+                {count > 0 && !item.challenge && (
+                  <span className="flame">
+                    <Flame size={14} fill="currentColor" />
+                    {count}
+                  </span>
+                )}
+                {(!item.time || (item.kind === 'task' && !count)) && !item.challenge && (
+                  <span>{label}</span>
+                )}
+              </>
+            ) : (
+              <>
+                <span>{item.kind === 'task' ? formatDay(item.date) : repeatLabel(item.days)}</span>
+                <span>
+                  {item.archived ? 'В архиве' : finished(item) ? 'Цель достигнута' : areas[item.area]}
+                </span>
+              </>
+            )}
+          </span>
+        </span>
+      </button>
+      <Points value={amount} />
+      {onMark && date && scheduled(item, date) ? (
+        <button
+          className="check-button"
+          role="checkbox"
+          aria-checked={checked}
+          aria-label={item.title}
+          onClick={onMark}
+          disabled={busy || date > today || (!!item.challenge && finished(item) && !checked)}
+          title={date > today ? 'День ещё не наступил' : checked ? 'Снять отметку' : 'Выполнить'}
+        >
+          <span>{checked ? <Check size={18} strokeWidth={3.1} /> : null}</span>
+        </button>
+      ) : (
+        <button aria-label={'Подробнее · ' + item.title} onClick={open} className="round">
+          <ChevronRight size={19} />
+        </button>
+      )}
+    </div>
+  )
+}

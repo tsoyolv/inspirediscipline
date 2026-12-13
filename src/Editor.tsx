@@ -1,0 +1,193 @@
+import { useState } from 'react'
+import { Check } from 'lucide-react'
+import { areas, daily, symbols, weekdays, type Area, type Item, type Plan } from '../shared/model.js'
+import { Icon, iconTitle, Tabs } from './ui.js'
+
+export function Editor({
+  item,
+  kind,
+  date,
+  save,
+  busy,
+}: {
+  item?: Item
+  kind: Plan['kind']
+  date: string
+  save: (p: Plan) => void
+  busy: boolean
+}) {
+  const [plan, setPlan] = useState<Plan>(
+    item
+      ? {
+          title: item.title,
+          icon: item.icon,
+          kind: item.kind,
+          area: item.area,
+          days: item.days,
+          time: item.time,
+          points: item.points,
+          date: item.date,
+        }
+      : {
+          title: '',
+          kind,
+          date,
+          days: daily,
+          icon: kind === 'habit' ? 'plant' : 'work',
+          area: kind === 'habit' ? 'health' : 'work',
+          points: 3,
+          time: '',
+        },
+  )
+  const [showIcons, setIcons] = useState(false)
+  const [error, setError] = useState('')
+  const change = (patch: Partial<Plan>) => {
+    setPlan({ ...plan, ...patch })
+    setError('')
+  }
+  const habit = plan.kind === 'habit'
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!plan.title.trim()) return setError('Введите название')
+        if (habit && !plan.days.length) return setError('Выберите хотя бы один день недели')
+        save({ ...plan, title: plan.title.trim(), days: habit ? plan.days : [] })
+      }}
+    >
+      {!item && (
+        <Tabs
+          labels={{ habit: 'Привычка', task: 'Задача' }}
+          value={plan.kind}
+          select={(mode) =>
+            change({
+              kind: mode,
+              icon: mode === 'habit' ? 'plant' : 'work',
+              area: mode === 'habit' ? 'health' : 'work',
+            })
+          }
+        />
+      )}
+      <div>
+        <label htmlFor="title">Название</label>
+        <div className="title-row">
+          <button
+            type="button"
+            aria-expanded={showIcons}
+            aria-label="Выбрать значок"
+            onClick={() => setIcons(!showIcons)}
+          >
+            <Icon name={plan.icon} />
+          </button>
+          <input
+            id="title"
+            value={plan.title}
+            placeholder={habit ? 'Читать 20 минут' : 'Что нужно сделать?'}
+            maxLength={96}
+            required
+            onChange={(e) => change({ title: e.target.value })}
+          />
+        </div>
+        {showIcons && (
+          <div className="palette">
+            {symbols.map((icon) => (
+              <button
+                key={icon}
+                type="button"
+                aria-label={iconTitle(icon)}
+                aria-pressed={icon === plan.icon}
+                onClick={() => {
+                  change({ icon })
+                  setIcons(false)
+                }}
+              >
+                <Icon name={icon} />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {habit && (
+        <div>
+          <div className="split">
+            <span className="label">Дни недели</span>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => change({ days: plan.days.length === 7 ? [] : daily })}
+            >
+              {plan.days.length === 7 ? 'Снять выбор' : 'Каждый день'}
+            </button>
+          </div>
+          <div className="picker">
+            {daily.map((d) => (
+              <button
+                type="button"
+                key={d}
+                aria-pressed={plan.days.includes(d)}
+                onClick={() =>
+                  change({
+                    days: plan.days.includes(d)
+                      ? plan.days.filter((i) => i !== d)
+                      : [...plan.days, d].sort(),
+                  })
+                }
+              >
+                {weekdays[d - 1]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="pair">
+        <label>
+          {habit ? 'Начало' : 'Срок'}
+          <input
+            type="date"
+            disabled={!!item?.log.length && !habit}
+            value={plan.date}
+            min="1900-01-01"
+            max="2199-12-31"
+            required
+            onChange={(e) => change({ date: e.target.value })}
+          />
+        </label>
+        <label>
+          Время
+          <input type="time" value={plan.time} onChange={(e) => change({ time: e.target.value })} />
+        </label>
+      </div>
+      <label>
+        Сфера жизни
+        <select value={plan.area} onChange={(e) => change({ area: e.target.value as Area })}>
+          {Object.entries(areas).map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div>
+        <span className="label">Сложность</span>
+        <div className="picker difficulty">
+          {([3, 6, 9] as const).map((points, k) => (
+            <button
+              type="button"
+              key={points}
+              aria-pressed={plan.points === points}
+              onClick={() => change({ points })}
+            >
+              {['Легко', 'Средне', 'Сложно'][k]} <b>+{points}</b>
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <button className="primary" type="submit" disabled={busy}>
+        <Check size={19} />
+        {item ? 'Сохранить' : habit ? 'Создать привычку' : 'Создать задачу'}
+      </button>
+    </form>
+  )
+}

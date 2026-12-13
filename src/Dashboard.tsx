@@ -1,0 +1,274 @@
+import { useState } from 'react'
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheckBig,
+  Flame,
+  ListChecks,
+  Trophy,
+  Zap,
+} from 'lucide-react'
+import {
+  done,
+  finished,
+  overdue,
+  scheduled,
+  shift,
+  weekdays,
+  weekOf,
+  type Item,
+  type State,
+} from '../shared/model.js'
+import { Bar, formatDay, Icon, ItemRow, percent, Tabs } from './ui.js'
+
+export interface Actions {
+  state: State
+  busy: boolean
+  open: (item: Item) => void
+  mark: (item: Item, date: string) => void
+  add: (kind: 'task' | 'habit') => void
+}
+type Filter = 'all' | 'habit' | 'task'
+const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
+const compare = (a: Item, b: Item) => (a.time || '24:00').localeCompare(b.time || '24:00')
+const byDay = (items: Item[], date: string) => items.filter((i) => scheduled(i, date)).sort(compare)
+
+function Week({
+  date,
+  go,
+  items,
+  today,
+}: {
+  date: string
+  go: (d: string) => void
+  items: Item[]
+  today: string
+}) {
+  const days = weekOf(date)
+  const [touch, setTouch] = useState<[number, number]>()
+  const entries = items.flatMap((i) => i.log).filter((e) => days.includes(e.date))
+  const points = entries.reduce((acc, e) => acc + e.points, 0)
+  return (
+    <section className="card week" aria-label="Неделя">
+      <div className="split desktop-only">
+        <h2>
+          {days.includes(today)
+            ? 'Эта неделя'
+            : formatDay(days[0], { day: 'numeric', month: 'short' }) +
+              ' – ' +
+              formatDay(days[6], { day: 'numeric', month: 'short' })}
+        </h2>
+        <div className="arrows">
+          <button aria-label="Предыдущая неделя" onClick={() => go(shift(date, -7))}>
+            <ChevronLeft size={18} />
+          </button>
+          <button aria-label="Следующая неделя" onClick={() => go(shift(date, 7))}>
+            <ChevronRight size={18} />
+          </button>
+        </div>
+      </div>
+      <div
+        className="weekdays"
+        onTouchStart={(e) => setTouch([e.touches[0].clientX, e.touches[0].clientY])}
+        onTouchEnd={(e) => {
+          if (!touch) return
+          const dx = e.changedTouches[0].clientX - touch[0]
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - touch[1]) * 1.5)
+            go(shift(date, dx > 0 ? -7 : 7))
+          setTouch(undefined)
+        }}
+      >
+        {days.map((d, k) => {
+          const list = byDay(items, d)
+          const n = list.filter((i) => done(i, d)).length
+          const full = n > 0 && n === list.length
+          return (
+            <button
+              key={d}
+              aria-label={formatDay(d) + ', выполнено ' + n + ' из ' + list.length}
+              aria-pressed={date === d}
+              aria-current={d === today ? 'date' : undefined}
+              onClick={() => go(d)}
+            >
+              {weekdays[k]}
+              <span
+                className="num"
+                style={{
+                  background:
+                    'conic-gradient(var(--primary) ' + percent(n, list.length) + '%, var(--ring) 0)',
+                }}
+              >
+                <b>{Number(d.slice(-2))}</b>
+              </span>
+              {full && <Check size={11} strokeWidth={3} className="week-check" />}
+            </button>
+          )
+        })}
+      </div>
+      <div className="week-summary desktop-only">
+        <span>
+          <CircleCheckBig size={18} />
+          Выполнено <b>{entries.length}</b>
+        </span>
+        <span>
+          <Zap size={18} />
+          Очки <b>{points}</b>
+        </span>
+      </div>
+    </section>
+  )
+}
+
+function Active({ items, open, more }: { items: Item[]; open: (i: Item) => void; more: () => void }) {
+  const active = items.filter((i) => i.challenge && !finished(i))
+  return (
+    <section className="card active">
+      <div className="split">
+        <h2>Челленджи</h2>
+        <button className="round" aria-label="Все челленджи" onClick={more}>
+          <ArrowRight size={19} />
+        </button>
+      </div>
+      {active.slice(0, 2).map((i) => (
+        <button className="compact" key={i.id} onClick={() => open(i)}>
+          <Icon name={i.icon} />
+          <div className="grow">
+            <strong>{i.title}</strong>
+            <span className="meta">
+              {i.log.length} из {i.target} дней
+            </span>
+            <Bar n={i.log.length} total={i.target} />
+          </div>
+        </button>
+      ))}
+      {!active.length && (
+        <button className="secondary" onClick={more}>
+          <Trophy size={18} />
+          Выбрать челлендж
+        </button>
+      )}
+    </section>
+  )
+}
+
+export function Dashboard({
+  state,
+  busy,
+  mark,
+  open,
+  add,
+  date,
+  go,
+  more,
+  move,
+}: Actions & { date: string; go: (d: string) => void; more: () => void; move: (item: Item) => void }) {
+  const [filter, setFilter] = useState<Filter>('all')
+  const { items, today } = state
+  const list = byDay(items, date)
+  const visible = list.filter((i) => filter === 'all' || i.kind === filter)
+  const late = date === today && filter !== 'habit' ? items.filter((i) => overdue(i, today)) : []
+  const n = list.filter((i) => done(i, date)).length
+  const points = list
+    .flatMap((i) => i.log)
+    .filter((e) => e.date === date)
+    .reduce((a, e) => a + e.points, 0)
+  return (
+    <div className="dashboard">
+      <section className="hero">
+        <div className="hero-copy">
+          <span className="hero-label">
+            {n > 0 && n === list.length ? 'Всё выполнено!' : 'Прогресс дня'}
+          </span>
+          <div className="hero-value">
+            {n} <span>из {list.length}</span>
+          </div>
+          <Bar n={n} total={list.length} />
+          <span className="earned">
+            <Zap size={16} fill="currentColor" />
+            {points ? '+' + points + ' за день' : date > today ? 'План на день' : '0 за день'}
+          </span>
+        </div>
+      </section>
+      <Week date={date} go={go} items={items} today={today} />
+      <section className="card plan">
+        <div className="split">
+          <h2 className="desktop-only">План на день</h2>
+          <Tabs labels={modes} value={filter} select={setFilter} />
+        </div>
+        {visible.map((i) => (
+          <ItemRow
+            key={i.id}
+            item={i}
+            open={() => open(i)}
+            today={today}
+            busy={busy}
+            date={date}
+            onMark={() => mark(i, date)}
+          />
+        ))}
+        {!visible.length && (
+          <div className="empty">
+            <ListChecks size={34} />
+            <h3>
+              {filter === 'all'
+                ? 'Пока нет дел'
+                : filter === 'habit'
+                  ? 'Нет привычек на этот день'
+                  : 'Нет задач на этот день'}
+            </h3>
+            <button className="secondary" onClick={() => add(filter === 'task' ? 'task' : 'habit')}>
+              {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}
+            </button>
+          </div>
+        )}
+        {late.length > 0 && (
+          <details className="late">
+            <summary>Просроченные задачи · {late.length}</summary>
+            {late.map((i) => (
+              <div className="split" key={i.id}>
+                <button className="left grow" onClick={() => open(i)}>
+                  {i.title}
+                  <small>
+                    {formatDay(i.date)} {i.time}
+                  </small>
+                </button>
+                <button className="text-button" disabled={busy} onClick={() => move(i)}>
+                  На сегодня
+                </button>
+              </div>
+            ))}
+          </details>
+        )}
+      </section>
+      <Active items={items} open={open} more={more} />
+    </div>
+  )
+}
+
+export function Library({ state, open, add, busy }: Actions) {
+  const [filter, setFilter] = useState<Filter | 'archived'>('all')
+  const items = state.items.filter((i) =>
+    filter === 'archived' ? i.archived : !i.archived && (filter === 'all' || i.kind === filter),
+  )
+  return (
+    <section className="card library">
+      <Tabs labels={{ ...modes, archived: 'Архив' }} value={filter} select={setFilter} />
+      {items.map((i) => (
+        <ItemRow key={i.id} item={i} open={() => open(i)} today={state.today} busy={busy} />
+      ))}
+      {!items.length && (
+        <div className="empty">
+          <Flame size={32} />
+          <h3>{filter === 'archived' ? 'В архиве пусто' : 'Добавьте первое дело'}</h3>
+          {filter !== 'archived' && (
+            <button className="secondary" onClick={() => add(filter === 'task' ? 'task' : 'habit')}>
+              Добавить
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
