@@ -105,21 +105,18 @@ export function Details({
               <small>По {formatDay(from)}</small>
             </div>
             <div className="history">
-              {days.map((d) => (
-                <span
-                  key={d}
-                  className={done(item, d) ? 'yes' : scheduled(item, d) ? 'due' : ''}
-                  title={formatDay(d)}
-                  aria-label={
-                    formatDay(d) +
-                    (done(item, d) ? ', выполнено' : scheduled(item, d) ? ', без отметки' : ', выходной')
-                  }
-                >
-                  {Number(d.slice(-2))}
-                </span>
-              ))}
+              {days.map((d) => {
+                const status = done(item, d) ? 'yes' : scheduled(item, d) ? 'due' : 'off'
+                const description = { yes: 'выполнено', due: 'без отметки', off: 'вне плана' }[status]
+                const label = formatDay(d) + ', ' + description
+                return (
+                  <span key={d} role="img" className={status} title={label} aria-label={label}>
+                    {Number(d.slice(-2))}
+                  </span>
+                )
+              })}
             </div>
-            <small>Зелёный — выполнено, серый — без отметки</small>
+            <small>Закрашено — выполнено, в рамке — без отметки</small>
           </div>
         </>
       )}

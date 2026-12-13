@@ -13,6 +13,7 @@ import { checkEdits } from './edits-browser.js'
 import { checkValidation } from './validation-browser.js'
 import { checkCalendar } from './calendar-browser.js'
 import { checkText } from './text-browser.js'
+import { checkContrast } from './contrast-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -45,6 +46,7 @@ const snap = async (p: Page, name: string) => {
   )
 }
 try {
+  await checkContrast(browser, url, snap)
   for (const width of [390, 320, 375, 430, 768, 1024, 1440]) {
     const mobile = width < 900
     const p = await browser.newPage({

@@ -4,7 +4,9 @@
   background: #f6f7f5;
   --primary: #087960;
   --text: #182f2c;
-  --muted: #6b7976;
+  --muted: #5f706c;
+  --control: #7a8c84;
+  --amber: #b66d09;
   --subtle: #edf3f0;
   --line: #e6ebe7;
   --ring: #e8eeea;
@@ -193,6 +195,13 @@ hr {
   color: var(--primary);
   background: #e8f5ef;
 }
+.primary:disabled,
+.secondary:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--subtle);
+  box-shadow: none;
+}
 .text-button {
   font-size: 0.875rem;
   color: var(--primary);
@@ -344,7 +353,7 @@ header {
   border-radius: 50%;
 }
 .initial {
-  background: #d9ece3;
+  background: var(--mint);
   color: var(--primary);
   font-size: 1.125rem;
   justify-content: center;
@@ -394,14 +403,28 @@ nav button {
   line-height: 1.15;
   padding-inline: 4px;
   gap: 5px;
-  color: #74817f;
+  color: var(--muted);
   font-size: 0.6875rem;
   font-weight: 660;
   letter-spacing: -0.02em;
 }
 nav button[aria-current] {
+  position: relative;
   color: var(--primary);
   font-weight: 820;
+}
+nav button[aria-current]::after,
+.tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 13px);
+  width: 26px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 3px;
+}
+nav button[aria-current]::after {
+  top: 0;
 }
 nav button[aria-current] svg {
   stroke-width: 2.4;
@@ -504,7 +527,7 @@ nav button.fab {
   color: #355c4b;
 }
 .earned svg {
-  color: #ec972c;
+  color: var(--amber);
 }
 .week {
   grid-area: week;
@@ -636,10 +659,14 @@ nav button.fab {
   padding: 0 7px;
 }
 .tabs button[aria-pressed='true'] {
+  position: relative;
   background: white;
   box-shadow: 0 1px 5px #1f42371a;
   color: var(--primary);
   font-weight: 780;
+}
+.tabs button[aria-pressed='true']::after {
+  bottom: 1px;
 }
 .item {
   gap: 8px;
@@ -674,7 +701,7 @@ nav button.fab {
 }
 .orange {
   background: #ffead9;
-  color: #dc772d;
+  color: #ca681d;
 }
 .purple {
   background: #eee9ff;
@@ -686,7 +713,7 @@ nav button.fab {
 }
 .yellow {
   background: #fcf1d2;
-  color: #b78421;
+  color: #ad7b17;
 }
 .pink {
   background: #fce5eb;
@@ -712,10 +739,10 @@ nav button.fab {
   background: #b4bfbb;
 }
 .flame svg {
-  color: #f18a42;
+  color: #ce6418;
 }
 .trophy svg {
-  color: #d4892f;
+  color: var(--amber);
 }
 .points {
   gap: 2px;
@@ -725,7 +752,7 @@ nav button.fab {
   color: #8b6520;
 }
 .points svg {
-  color: #efa42d;
+  color: var(--amber);
 }
 .check-button {
   justify-content: center;
@@ -739,8 +766,15 @@ nav button.fab {
   border-radius: 50%;
   width: 26px;
   height: 26px;
-  border: 2px solid #cbd6d1;
+  border: 2px solid var(--control);
   color: white;
+}
+.check-button:disabled {
+  opacity: 1;
+}
+.check-button:disabled[aria-checked='false'] > span {
+  border-style: dashed;
+  background: var(--subtle);
 }
 .complete .check-button > span {
   background: var(--primary);
@@ -748,7 +782,7 @@ nav button.fab {
 }
 .complete strong {
   text-decoration: line-through;
-  color: #7e8a85;
+  color: var(--muted);
   text-decoration-thickness: 1.15px;
 }
 .active {
@@ -855,7 +889,7 @@ nav button.fab {
   margin-left: auto;
 }
 .facts b svg {
-  color: #e89b2f;
+  color: var(--amber);
   margin-right: 3px;
 }
 .facts i {
@@ -918,7 +952,7 @@ dialog::backdrop {
 .sheet textarea,
 select {
   background: #f7f9f8;
-  border: 1px solid #e1e9e5;
+  border: 1px solid var(--control);
   font-size: max(1rem, 16px);
   font-weight: 540;
   display: block;
@@ -929,6 +963,11 @@ select {
   margin-top: 7px;
   padding: 0 11px;
   max-width: 100%;
+}
+.sheet input::placeholder,
+.sheet textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 .sheet textarea {
   height: auto;
@@ -942,6 +981,31 @@ input[type='time'] {
 }
 input::-webkit-date-and-time-value {
   text-align: left;
+}
+/* WebKit can show a sample time even when the optional input is empty. */
+.time-field {
+  display: block;
+  position: relative;
+  margin-top: 7px;
+}
+.time-field input {
+  margin-top: 0;
+}
+.time-field:not(:focus-within) span {
+  position: absolute;
+  inset: 1px;
+  display: flex;
+  align-items: center;
+  padding-inline: 10px;
+  border-radius: 11px;
+  background: #f7f9f8;
+  font-size: max(1rem, 16px);
+  font-weight: 540;
+  color: var(--muted);
+  pointer-events: none;
+}
+.time-field:focus-within span {
+  display: none;
 }
 .pair,
 .title-row,
@@ -963,7 +1027,8 @@ input::-webkit-date-and-time-value {
 .draft-actions {
   flex-wrap: wrap;
 }
-.pair > label {
+.pair > * {
+  min-width: 0;
   flex: 1 1 7rem;
 }
 .pair > label:first-child {
@@ -998,7 +1063,6 @@ input::-webkit-date-and-time-value {
 }
 .picker b {
   font-weight: 600;
-  opacity: 0.86;
 }
 .history {
   display: grid;
@@ -1009,9 +1073,9 @@ input::-webkit-date-and-time-value {
 .history span {
   display: grid;
   place-items: center;
-  height: 35px;
+  min-height: 35px;
   border-radius: 11px;
-  color: #9daaa4;
+  color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 690;
 }
@@ -1020,8 +1084,9 @@ input::-webkit-date-and-time-value {
   color: white;
 }
 .history .due {
+  border: 1px solid var(--control);
   background: #ecf0ee;
-  color: #526058;
+  color: var(--text);
 }
 .qr {
   display: grid;
@@ -1280,6 +1345,12 @@ main > .alert {
   nav button[aria-current] {
     background: var(--mint);
   }
+  nav button[aria-current]::after {
+    left: 0;
+    top: calc(50% - 13px);
+    width: 3px;
+    height: 26px;
+  }
   .bottom {
     flex-direction: column;
     margin-top: auto;
@@ -1393,7 +1464,7 @@ main > .alert {
     color: var(--primary);
   }
   .week-summary span + span svg {
-    color: #eea223;
+    color: var(--amber);
   }
   .arrows button {
     min-width: 32px;
@@ -1479,7 +1550,7 @@ main > .alert {
   }
 }
 @media (hover: hover) {
-  .secondary:hover,
+  .secondary:hover:enabled,
   .text-button:hover,
   nav button:hover,
   .arrows button:hover,
@@ -1489,7 +1560,7 @@ main > .alert {
     background: #eef6f1;
     color: var(--primary);
   }
-  .primary:hover,
+  .primary:hover:enabled,
   .fab:hover {
     background: #086a54;
   }

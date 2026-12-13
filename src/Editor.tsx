@@ -247,21 +247,25 @@ export function Editor(props: EditorProps) {
             }}
           />
         </label>
-        <label>
-          Время
-          <input
-            type="time"
-            name="time"
-            min="00:00"
-            step={60}
-            {...error.props('time')}
-            value={plan.time}
-            onChange={(e) => {
-              change({ time: e.target.value })
-              if (e.target.validity.valid) error.clear('time')
-            }}
-          />
-        </label>
+        <div>
+          <label htmlFor="time">Время</label>
+          <span className="time-field">
+            <input
+              id="time"
+              type="time"
+              name="time"
+              min="00:00"
+              step={60}
+              {...error.props('time')}
+              value={plan.time}
+              onChange={(e) => {
+                change({ time: e.target.value })
+                if (e.target.validity.valid) error.clear('time')
+              }}
+            />
+            {!plan.time && <span aria-hidden="true">Не задано</span>}
+          </span>
+        </div>
       </div>
       {error.hint('date', 'time')}
       <div className="pair">
