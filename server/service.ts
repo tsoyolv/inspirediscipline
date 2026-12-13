@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
 import {
   areas,
   catalog,
@@ -6,10 +7,12 @@ import {
   done,
   finished,
   scheduled,
+  startChallenge,
   symbols,
   type Action,
   type Entry,
   type Item,
+  type LocalChallenge,
   type Space,
   type State,
 } from '../shared/model.js'
@@ -35,11 +38,21 @@ const plan = z
       : p.days.length === 0,
   )
 const id = z.uuid()
+const version = z.number().int().positive()
+const spec = z
+  .object({
+    plan,
+    description: z.string().trim().max(360),
+    target: z.number().int().min(1).max(365),
+  })
+  .refine((c) => c.plan.kind === 'habit' || c.target === 1)
 const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('create'), plan }),
   z.object({ type: z.literal('edit'), id, plan }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
   z.object({ type: z.literal('mark'), id, date, done: z.boolean() }),
+  z.object({ type: z.literal('draft'), spec, previous: z.object({ id, version }).optional() }),
+  z.object({ type: z.literal('publish'), id, version }),
   z.object({ type: z.literal('join'), challenge: text(60) }),
   z.object({ type: z.literal('rename'), name: text(32) }),
 ])
@@ -61,7 +74,11 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   const index = new Map(items.map((item) => [item.id, item]))
   for (const item of items) item.log = []
   for (const { item, ...entry } of entries) index.get(item)!.log.push(entry)
-  return { today, name, space, items }
+  const challenges = await q<LocalChallenge>(
+    'SELECT id, plan, description, target, published, version FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
+    [space],
+  )
+  return { today, name, space, items, challenges }
 }
 
 async function apply(q: Query, s: State, a: Action) {
@@ -73,18 +90,51 @@ async function apply(q: Query, s: State, a: Action) {
     await insert(q, s.space, a.plan)
     return
   }
+  if (a.type === 'draft') {
+    const { plan, description, target } = a.spec
+    if (!a.previous) {
+      await q('INSERT INTO yd_challenges (id,owner,plan,description,target) VALUES ($1,$2,$3,$4,$5)', [
+        randomUUID(),
+        s.space,
+        JSON.stringify(plan),
+        description,
+        target,
+      ])
+    } else {
+      const saved = await q(
+        `UPDATE yd_challenges SET plan=$1, description=$2, target=$3, version=version+1
+        WHERE id=$4 AND owner=$5 AND version=$6 AND NOT published RETURNING id`,
+        [JSON.stringify(plan), description, target, a.previous.id, s.space, a.previous.version],
+      )
+      if (!saved.length) throw new Invalid('Черновик уже изменён или опубликован. Откройте его заново.')
+    }
+    return
+  }
+  if (a.type === 'publish') {
+    const published = await q(
+      `UPDATE yd_challenges SET published=true, version=version+1
+      WHERE id=$1 AND owner=$2 AND version=$3 AND NOT published RETURNING id`,
+      [a.id, s.space, a.version],
+    )
+    if (!published.length) throw new Invalid('Черновик изменился. Обновите список перед публикацией.')
+    return
+  }
   if (a.type === 'join') {
+    if (s.items.some((item) => item.challenge === a.challenge)) return
+    const custom = s.challenges.find((c) => c.id === a.challenge && c.published)
+    if (custom) {
+      await insert(q, s.space, startChallenge(custom.plan, s.today), custom.id, custom.target)
+      return
+    }
     const c = catalog.find((c) => c.id === a.challenge)
     if (!c) throw new Invalid('Челлендж не найден')
-    if (!s.items.some((item) => item.challenge === c.id)) {
-      await insert(
-        q,
-        s.space,
-        { ...c, kind: 'habit', time: '', date: s.today, days: daily },
-        c.id,
-        c.target,
-      )
-    }
+    await insert(
+      q,
+      s.space,
+      { ...c, kind: 'habit', time: '', date: s.today, days: daily },
+      c.id,
+      c.target,
+    )
     return
   }
   const i = s.items.find((item) => item.id === a.id)

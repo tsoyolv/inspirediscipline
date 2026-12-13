@@ -14,15 +14,16 @@ import {
 import {
   istanbulDate,
   summary,
-  shift,
-  weekday,
+  firstDay,
   type Action,
   type Item,
+  type LocalChallenge,
   type Space,
   type State,
 } from '../shared/model.js'
 import { Dashboard, Library } from './Dashboard.js'
-import { Challenges, Details, Phone, Profile, Stats } from './Views.js'
+import { Details, Phone, Profile, Stats } from './Views.js'
+import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import { formatDay, Sheet } from './ui.js'
 import '@fontsource-variable/manrope'
@@ -34,6 +35,7 @@ type Page = keyof typeof pages
 type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind'] }
+  | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string }
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname)
 if (!local && location.hash.length > 1) {
@@ -126,11 +128,7 @@ function App() {
       setModal(undefined)
       if (a.type === 'create' || a.type === 'edit') {
         if (page === 'day') {
-          let start = a.plan.kind === 'task' || a.plan.date > date ? a.plan.date : date
-          if (a.plan.kind === 'habit') {
-            while (!a.plan.days.includes(weekday(start))) start = shift(start, 1)
-          }
-          setDate(start)
+          setDate(firstDay(a.plan, date))
         } else if (page !== 'items') navigate('items')
         setToast(
           a.type === 'edit'
@@ -140,8 +138,14 @@ function App() {
               : 'Привычка создана',
         )
       }
+      if (a.type === 'draft' || a.type === 'publish') {
+        navigate('challenges')
+        setToast(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
+      }
       if (a.type === 'join') {
         navigate('day')
+        const joined = next.items.find((i) => i.challenge === a.challenge)
+        if (joined) setDate(firstDay(joined, next.today))
         setToast('Челлендж добавлен в план')
       }
       if (a.type === 'rename') setToast('Имя сохранено')
@@ -185,7 +189,7 @@ function App() {
       act({ type: 'mark', id: i.id, date: d, done: !i.log.some((e) => e.date === d) }),
     add: (kind: Item['kind']) => setModal({ type: 'editor', kind }),
   }
-  const create = () => actions.add('habit')
+  const create = () => (page === 'challenges' ? setModal({ type: 'challenge' }) : actions.add('habit'))
   const level = summary(state.items).level
   const selected = date === state.today
   const day = page === 'day'
@@ -229,19 +233,23 @@ function App() {
     setModal(undefined)
   }
   const dialogTitle =
-    modal?.type === 'editor'
-      ? item
-        ? 'Изменить дело'
-        : 'Новое дело'
-      : modal?.type === 'phone'
-        ? 'Открыть на телефоне'
-        : modal?.type === 'profile'
-          ? 'Мой профиль'
-          : item?.challenge
-            ? 'Челлендж'
-            : item?.kind === 'habit'
-              ? 'Привычка'
-              : 'Задача'
+    modal?.type === 'challenge'
+      ? modal.draft
+        ? 'Изменить черновик'
+        : 'Новый челлендж'
+      : modal?.type === 'editor'
+        ? item
+          ? 'Изменить дело'
+          : 'Новое дело'
+        : modal?.type === 'phone'
+          ? 'Открыть на телефоне'
+          : modal?.type === 'profile'
+            ? 'Мой профиль'
+            : item?.challenge
+              ? 'Челлендж'
+              : item?.kind === 'habit'
+                ? 'Привычка'
+                : 'Задача'
   return (
     <div className="shell">
       <aside>
@@ -252,7 +260,11 @@ function App() {
         <nav aria-label="Разделы">
           {link('day')}
           {link('items')}
-          <button className="fab mobile-only" aria-label="Добавить" onClick={create}>
+          <button
+            className="fab mobile-only"
+            aria-label={page === 'challenges' ? 'Новый челлендж' : 'Добавить'}
+            onClick={create}
+          >
             <Plus size={27} />
           </button>
           {link('challenges')}
@@ -315,7 +327,7 @@ function App() {
           </div>
           <button className="primary desktop-only" onClick={create}>
             <Plus size={20} />
-            Добавить
+            {page === 'challenges' ? 'Создать челлендж' : 'Добавить'}
           </button>
         </header>
         {!modal && alert}
@@ -345,7 +357,13 @@ function App() {
           />
         )}
         {page === 'items' && <Library key={state.space + state.items.length} {...actions} />}
-        {page === 'challenges' && <Challenges {...actions} act={act} />}
+        {page === 'challenges' && (
+          <Challenges
+            {...actions}
+            act={act}
+            editDraft={(draft) => setModal({ type: 'challenge', draft })}
+          />
+        )}
         {page === 'stats' && <Stats state={state} />}
       </main>
       {toast && (
@@ -358,11 +376,29 @@ function App() {
           {alert}
           {modal.type === 'editor' && (
             <Editor
+              mode="plan"
               item={item}
               kind={modal.kind}
               date={day ? date : state.today}
               busy={busy}
               save={(plan) => act(item ? { type: 'edit', id: item.id, plan } : { type: 'create', plan })}
+            />
+          )}
+          {modal.type === 'challenge' && (
+            <Editor
+              mode="challenge"
+              date={state.today}
+              busy={busy}
+              draft={modal.draft}
+              save={(spec) =>
+                act({
+                  type: 'draft',
+                  spec,
+                  previous: modal.draft
+                    ? { id: modal.draft.id, version: modal.draft.version }
+                    : undefined,
+                })
+              }
             />
           )}
           {modal.type === 'profile' && (
@@ -373,7 +409,7 @@ function App() {
             <Details
               {...actions}
               item={item}
-              date={day ? date : item.kind === 'task' ? item.date : state.today}
+              date={item.kind === 'task' ? item.date : day ? date : state.today}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
               archive={() => act({ type: 'archive', id: item.id, archived: !item.archived })}
             />

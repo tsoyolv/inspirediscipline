@@ -68,6 +68,7 @@ p {
 }
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;
@@ -90,6 +91,7 @@ button:disabled {
 }
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 select:focus-visible,
 .calendar:focus-within {
   outline: 3px solid #edac47;
@@ -706,6 +708,21 @@ nav button.fab {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 15px;
 }
+.challenges .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.conditions {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.draft-actions .secondary {
+  padding: 0 12px;
+  font-size: 14px;
+}
+.draft-actions button {
+  min-height: 44px;
+}
 .stats {
   align-items: start;
 }
@@ -787,6 +804,11 @@ dialog::backdrop {
 .sheet form {
   gap: 14px;
 }
+@media (max-height: 780px) {
+  .sheet form.challenge-editor {
+    gap: 11px;
+  }
+}
 .sheet label,
 .label {
   display: block;
@@ -795,6 +817,7 @@ dialog::backdrop {
   min-width: 0;
 }
 .sheet input,
+.sheet textarea,
 select {
   background: #f7f9f8;
   border: 1px solid #e1e9e5;
@@ -808,6 +831,11 @@ select {
   margin-top: 7px;
   padding: 0 11px;
   max-width: 100%;
+}
+.sheet textarea {
+  height: auto;
+  padding: 9px 11px;
+  resize: vertical;
 }
 input[type='date'],
 input[type='time'] {

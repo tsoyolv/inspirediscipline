@@ -1,43 +1,53 @@
 import { useState } from 'react'
 import { Check } from 'lucide-react'
-import { areas, daily, symbols, weekdays, type Area, type Item, type Plan } from '../shared/model.js'
+import {
+  areas,
+  daily,
+  symbols,
+  weekdays,
+  type Area,
+  type Item,
+  type Plan,
+  type ChallengeSpec,
+} from '../shared/model.js'
 import { Icon, iconTitle, Tabs } from './ui.js'
 
-export function Editor({
-  item,
-  kind,
-  date,
-  save,
-  busy,
-}: {
-  item?: Item
-  kind: Plan['kind']
-  date: string
-  save: (p: Plan) => void
-  busy: boolean
-}) {
+type EditorProps = { date: string; busy: boolean } & (
+  | { mode: 'plan'; item?: Item; kind: Plan['kind']; save: (p: Plan) => void }
+  | { mode: 'challenge'; draft?: ChallengeSpec; save: (c: ChallengeSpec) => void }
+)
+export function Editor(props: EditorProps) {
+  const { date, busy } = props
+  const challenge = props.mode === 'challenge'
+  const item = !challenge ? props.item : undefined
+  const kind = !challenge ? props.kind : 'habit'
+  const draft = challenge ? props.draft : undefined
+  const [target, setTarget] = useState(String(draft?.plan.kind === 'habit' ? draft.target : 7))
+  const [description, setDescription] = useState(draft?.description ?? '')
   const [plan, setPlan] = useState<Plan>(
-    item
-      ? {
-          title: item.title,
-          icon: item.icon,
-          kind: item.kind,
-          area: item.area,
-          days: item.days,
-          time: item.time,
-          points: item.points,
-          date: item.date,
-        }
-      : {
-          title: '',
-          kind,
-          date,
-          days: daily,
-          icon: kind === 'habit' ? 'plant' : 'work',
-          area: kind === 'habit' ? 'health' : 'work',
-          points: 3,
-          time: '',
-        },
+    draft
+      ? draft.plan
+      : item
+        ? {
+            title: item.title,
+            icon: item.icon,
+            kind: item.kind,
+            area: item.area,
+            days: item.days,
+            time: item.time,
+            points: item.points,
+            date: item.date,
+          }
+        : {
+            title: '',
+            kind,
+            date,
+            days: daily,
+            icon: kind === 'habit' ? 'plant' : 'work',
+            area: kind === 'habit' ? 'health' : 'work',
+            points: 3,
+            time: '',
+          },
   )
   const [showIcons, setIcons] = useState(false)
   const [error, setError] = useState('')
@@ -48,12 +58,19 @@ export function Editor({
   const habit = plan.kind === 'habit'
   return (
     <form
-      className="stack"
+      className={challenge ? 'stack challenge-editor' : 'stack'}
       onSubmit={(e) => {
         e.preventDefault()
         if (!plan.title.trim()) return setError('Введите название')
         if (habit && !plan.days.length) return setError('Выберите хотя бы один день недели')
-        save({ ...plan, title: plan.title.trim(), days: habit ? plan.days : [] })
+        const cleaned = { ...plan, title: plan.title.trim(), days: habit ? plan.days : [] }
+        if (challenge)
+          props.save({
+            plan: cleaned,
+            description: description.trim(),
+            target: habit ? Number(target) : 1,
+          })
+        else props.save(cleaned)
       }}
     >
       {!item && (
@@ -63,8 +80,13 @@ export function Editor({
           select={(mode) =>
             change({
               kind: mode,
-              icon: mode === 'habit' ? 'plant' : 'work',
-              area: mode === 'habit' ? 'health' : 'work',
+              ...(mode === 'habit' && !plan.days.length ? { days: daily } : {}),
+              ...(!draft && !plan.title
+                ? {
+                    icon: mode === 'habit' ? 'plant' : 'work',
+                    area: mode === 'habit' ? 'health' : 'work',
+                  }
+                : {}),
             })
           }
         />
@@ -108,6 +130,18 @@ export function Editor({
           </div>
         )}
       </div>
+      {challenge && (
+        <label>
+          Условия
+          <textarea
+            value={description}
+            rows={2}
+            placeholder="Что засчитывается за выполнение?"
+            maxLength={360}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+      )}
       {habit && (
         <div>
           <div className="split">
@@ -158,16 +192,32 @@ export function Editor({
           <input type="time" value={plan.time} onChange={(e) => change({ time: e.target.value })} />
         </label>
       </div>
-      <label>
-        Сфера жизни
-        <select value={plan.area} onChange={(e) => change({ area: e.target.value as Area })}>
-          {Object.entries(areas).map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="pair">
+        <label>
+          Сфера жизни
+          <select value={plan.area} onChange={(e) => change({ area: e.target.value as Area })}>
+            {Object.entries(areas).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {challenge && habit && (
+          <label>
+            Сколько раз
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="365"
+              required
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
       <div>
         <span className="label">Сложность</span>
         <div className="picker difficulty">
@@ -186,7 +236,13 @@ export function Editor({
       {error && <p role="alert">{error}</p>}
       <button className="primary" type="submit" disabled={busy}>
         <Check size={19} />
-        {item ? 'Сохранить' : habit ? 'Создать привычку' : 'Создать задачу'}
+        {challenge
+          ? 'Сохранить черновик'
+          : item
+            ? 'Сохранить'
+            : habit
+              ? 'Создать привычку'
+              : 'Создать задачу'}
       </button>
     </form>
   )

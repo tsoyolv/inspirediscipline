@@ -9,7 +9,12 @@ import { createApp } from '../server/http.js'
 const today = '2026-12-13'
 const db = await connect('memory://')
 await initialize(db, today)
-const server = createApp(db, { links: ['http://192.168.1.3:4317/#only-for-this-test'] }, () => today)
+const server = createApp(
+  db,
+  { links: ['http://192.168.1.3:4317/#only-for-this-test'] },
+  () => today,
+  'test-results/web',
+)
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
@@ -118,9 +123,74 @@ try {
     assert.ok(await check('10 000 шагов').isDisabled())
     await p.close()
   }
+  for (const width of [375, 430]) {
+    const p = await browser.newPage({
+      viewport: { width, height: width === 375 ? 750 : 900 },
+      hasTouch: true,
+      isMobile: true,
+      locale: 'ru-RU',
+    })
+    p.setDefaultTimeout(6000)
+    p.on('pageerror', (e) => errors.push(e.message))
+    const tap = (name: string) => p.getByRole('button', { name, exact: true }).tap()
+    const habit = width === 375
+    const title = habit ? 'Растяжка на выходных' : 'Запланировать отпуск'
+    const description = habit ? 'Провести 10 минут на коврике' : 'Выбрать даты и забронировать жильё'
+    await p.goto(url)
+    await tap('Челленджи')
+    await tap('Создать челлендж')
+    if (!habit) await tap('Задача')
+    await p.getByLabel('Название').fill('Новый черновик')
+    await p.getByLabel('Условия').fill(description)
+    if (habit) {
+      await tap('Снять выбор')
+      await tap('Сб')
+      await tap('Вс')
+      await p.getByLabel('Сколько раз').fill('1')
+    }
+    await p.getByLabel('Время').fill('13:30')
+    await snap(p, 'create-challenge-' + width)
+    const saveButton = await p.getByRole('button', { name: 'Сохранить черновик' }).boundingBox()
+    assert.ok(saveButton && saveButton.y + saveButton.height <= p.viewportSize()!.height)
+    await tap('Сохранить черновик')
+    await p.getByRole('heading', { name: 'Черновики' }).waitFor()
+    await p.reload()
+    await tap('Челленджи')
+    await tap('Изменить')
+    assert.equal(await p.getByLabel('Условия').inputValue(), description)
+    await p.getByLabel('Название').fill(title)
+    await tap('Сохранить черновик')
+    await p.getByRole('heading', { name: title }).waitFor()
+    await snap(p, 'draft-' + width)
+    await tap('Опубликовать')
+    await p.getByRole('heading', { name: 'Мои публикации' }).waitFor()
+    await p.reload()
+    await p.getByRole('heading', { name: 'Сегодня' }).waitFor()
+    assert.equal(await p.getByRole('checkbox', { name: title }).count(), 0)
+    await tap('Челленджи')
+    await p.locator('article').filter({ hasText: title }).getByRole('button', { name: 'Принять' }).tap()
+    await p.getByRole('checkbox', { name: title }).waitFor()
+    await p.locator('.item-open').filter({ hasText: title }).tap()
+    await p.getByRole('dialog').getByText(description).waitFor()
+    assert.equal(await p.getByRole('button', { name: 'Изменить' }).count(), 0)
+    await tap('Выполнить')
+    await p.locator('[aria-label="' + title + '"][aria-checked=true]').waitFor()
+    await tap('Челленджи')
+    const completed = p
+      .locator('section')
+      .filter({ has: p.getByRole('heading', { name: 'Завершённые' }) })
+    await completed.getByRole('heading', { name: title }).waitFor()
+    await completed.getByRole('button').filter({ hasText: title }).tap()
+    await tap('Снять отметку')
+    const active = p
+      .locator('section')
+      .filter({ has: p.getByRole('heading', { name: 'Мои челленджи' }) })
+    await active.getByRole('heading', { name: title }).waitFor()
+    await p.close()
+  }
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 7 viewport sizes, mobile workflow, profile isolation, QR, persistence, score, challenge, archive',
+    'OK: 7 viewport sizes, mobile workflow, profile isolation, QR, persistence, score, archive, custom habit and task challenges',
   )
 } finally {
   await browser.close()

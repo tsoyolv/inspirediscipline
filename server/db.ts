@@ -131,6 +131,11 @@ export async function initialize(db: Database, today: string) {
       points int NOT NULL CHECK (points IN (3,6,9)), area text NOT NULL,
       PRIMARY KEY (item,day)
     )`)
+    await q(`CREATE TABLE IF NOT EXISTS yd_challenges (
+      id uuid PRIMARY KEY, owner text NOT NULL REFERENCES yd_profiles,
+      plan jsonb NOT NULL, description text NOT NULL, target int NOT NULL CHECK (target BETWEEN 1 AND 365),
+      published boolean NOT NULL DEFAULT false, version int NOT NULL DEFAULT 1, seq bigserial
+    )`)
     await q("INSERT INTO yd_profiles VALUES ('personal', 'Мой профиль') ON CONFLICT DO NOTHING")
     const created = await q(
       "INSERT INTO yd_profiles VALUES ('demo','Олег') ON CONFLICT DO NOTHING RETURNING id",

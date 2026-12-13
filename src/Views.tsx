@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Archive, ArchiveRestore, Award, Check, PencilLine, Plus, Trophy, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, Award, Check, PencilLine, Zap } from 'lucide-react'
 import {
   areas,
   catalog,
@@ -20,78 +20,6 @@ import {
 import { Bar, formatDay, Icon, Points, repeatLabel } from './ui.js'
 import type { Actions } from './Dashboard.js'
 
-export function Challenges({ state, busy, open, act }: Actions & { act: (a: Action) => void }) {
-  const active = state.items.filter((i) => i.challenge && !finished(i))
-  const complete = state.items.filter((i) => i.challenge && finished(i))
-  const available = catalog.filter((c) => !state.items.some((i) => i.challenge === c.id))
-  const group = (title: string, items: Item[]) =>
-    items.length > 0 && (
-      <section>
-        <h2>{title}</h2>
-        <div className="cards">
-          {items.map((i) => (
-            <button className="card stack left" key={i.id} onClick={() => open(i)}>
-              <div className="split">
-                <Icon name={i.icon} />
-                <Points value={i.points} />
-              </div>
-              <h3>{i.title}</h3>
-              <div>
-                <p>
-                  {i.log.length} из {i.target} дней
-                </p>
-                <Bar n={i.log.length} total={i.target} />
-              </div>
-              <b className="text-button">
-                {finished(i)
-                  ? 'Посмотреть результат'
-                  : done(i, state.today)
-                    ? 'Сегодня выполнено'
-                    : 'Открыть'}
-              </b>
-            </button>
-          ))}
-        </div>
-      </section>
-    )
-  return (
-    <div className="sections">
-      {group('Мои челленджи', active)}
-      {!!available.length && (
-        <section>
-          <h2>Доступные</h2>
-          <div className="cards">
-            {available.map((c) => (
-              <article className="card stack" key={c.id}>
-                <div className="split">
-                  <Icon name={c.icon} />
-                  <Points value={c.points} />
-                </div>
-                <div>
-                  <h3>{c.title}</h3>
-                  <span className="meta">
-                    {c.target} дней · {areas[c.area]}
-                  </span>
-                </div>
-                <p className="grow">{c.description}</p>
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => act({ type: 'join', challenge: c.id })}
-                >
-                  <Plus size={19} />
-                  Принять
-                </button>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-      {group('Завершённые', complete)}
-    </div>
-  )
-}
-
 export function Details({
   state,
   busy,
@@ -109,12 +37,13 @@ export function Details({
   const { today } = state
   const checked = done(item, date)
   const habit = item.kind === 'habit'
-  const challenge = catalog.find((c) => c.id === item.challenge)
+  const challenge =
+    catalog.find((c) => c.id === item.challenge) ?? state.challenges.find((c) => c.id === item.challenge)
   const canMark =
     !item.archived &&
     date <= today &&
     scheduled(item, date) &&
-    (!challenge || !finished(item) || checked)
+    (!item.challenge || !finished(item) || checked)
   const from = date > today ? today : date
   const days = Array.from({ length: 14 }, (_, k) => shift(from, k - 13))
   return (
@@ -124,7 +53,7 @@ export function Details({
         <h3 className="grow">{item.title}</h3>
         <Points value={item.points} />
       </div>
-      {challenge && <p>{challenge.description}</p>}
+      {challenge?.description && <p className="conditions">{challenge.description}</p>}
       <div className="facts">
         <span>
           Сфера<b>{areas[item.area]}</b>
@@ -190,7 +119,7 @@ export function Details({
       {!canMark && !item.archived && !finished(item) && (
         <p>Откройте запланированный день в календаре, чтобы поставить отметку.</p>
       )}
-      {!challenge && (
+      {!item.challenge && (
         <div className="split">
           {!item.archived && (
             <button className="text-button" onClick={edit}>

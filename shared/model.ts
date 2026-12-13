@@ -56,6 +56,17 @@ export interface State {
   space: Space
   name: string
   items: Item[]
+  challenges: LocalChallenge[]
+}
+export interface ChallengeSpec {
+  plan: Plan
+  description: string
+  target: number
+}
+export interface LocalChallenge extends ChallengeSpec {
+  id: string
+  published: boolean
+  version: number
 }
 export interface Challenge extends Pick<Plan, 'title' | 'area' | 'icon' | 'points'> {
   id: string
@@ -106,6 +117,8 @@ export type Action =
   | { type: 'edit'; id: string; plan: Plan }
   | { type: 'archive'; id: string; archived: boolean }
   | { type: 'mark'; id: string; date: string; done: boolean }
+  | { type: 'draft'; spec: ChallengeSpec; previous?: Pick<LocalChallenge, 'id' | 'version'> }
+  | { type: 'publish'; id: string; version: number }
   | { type: 'join'; challenge: string }
   | { type: 'rename'; name: string }
 
@@ -123,6 +136,17 @@ export function shift(date: string, n: number) {
   return d.toISOString().slice(0, 10)
 }
 export const weekday = (date: string) => new Date(date).getUTCDay() || 7
+export function firstDay(plan: Plan, from: string) {
+  if (plan.kind === 'task') return plan.date
+  const start = from > plan.date ? from : plan.date
+  const offsets = plan.days.map((d) => (d - weekday(start) + 7) % 7)
+  return shift(start, Math.min(...offsets))
+}
+
+// A draft may have been created days before it was accepted.
+export function startChallenge(plan: Plan, today: string): Plan {
+  return { ...plan, date: plan.date < today ? today : plan.date }
+}
 export const weekOf = (date: string) => daily.map((d) => shift(date, d - weekday(date)))
 export const done = (item: Item, date: string) => item.log.some((e) => e.date === date)
 export const finished = (item: Item) => item.log.length >= item.target

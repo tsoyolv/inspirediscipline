@@ -137,7 +137,9 @@ function Active({ items, open, more }: { items: Item[]; open: (i: Item) => void;
           <div className="grow">
             <strong>{i.title}</strong>
             <span className="meta">
-              {i.log.length} из {i.target} дней
+              {i.kind === 'task'
+                ? 'Задача · ' + formatDay(i.date)
+                : 'Выполнено ' + i.log.length + ' из ' + i.target}
             </span>
             <Bar n={i.log.length} total={i.target} />
           </div>
@@ -234,8 +236,12 @@ export function Dashboard({
                     {formatDay(i.date)} {i.time}
                   </small>
                 </button>
-                <button className="text-button" disabled={busy} onClick={() => move(i)}>
-                  На сегодня
+                <button
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => (i.challenge ? go(i.date) : move(i))}
+                >
+                  {i.challenge ? 'К дате' : 'На сегодня'}
                 </button>
               </div>
             ))}

@@ -7,6 +7,7 @@ import { connect, initialize, type Database } from '../server/db.js'
 import { execute, Invalid } from '../server/service.js'
 import {
   done,
+  firstDay,
   finished,
   istanbulDate,
   scheduled,
@@ -135,7 +136,77 @@ test('После 21 выполнения привычку можно продо�
   assert.ok(!finished(undo.items.at(-1)!))
   assert.equal(streak(undo.items.at(-1)!, shift(today, 20)), 1)
 })
+test('Черновик можно изменить только в своём профиле и до публикации', async () => {
+  const spec = { plan, description: ' Прочесть главу ', target: 2 }
+  const before = await act()
+  for (const target of [0, 1.3, 366]) {
+    await assert.rejects(act({ type: 'draft', spec: { ...spec, target } }), Invalid)
+  }
+  const initial = await act({ type: 'draft', spec })
+  const draft = initial.challenges[0]
+  assert.equal(draft.published, false)
+  assert.equal(draft.description, 'Прочесть главу')
+  assert.deepEqual(initial.items, before.items)
+  const publish = { type: 'publish', id: draft.id, version: draft.version }
+  const edit = {
+    type: 'draft',
+    previous: draft,
+    spec: { ...spec, plan: { ...plan, title: 'Одна глава', days: [1, 3] } },
+  }
+  const join = { type: 'join', challenge: draft.id }
+  await assert.rejects(act(join), Invalid)
+  await assert.rejects(execute(db, today, 'demo', edit), Invalid)
+  await assert.rejects(execute(db, today, 'demo', publish), Invalid)
+  const revised = (await act(edit)).challenges[0]
+  await assert.rejects(act(edit), Invalid)
+  await assert.rejects(act(publish), Invalid)
+  const published = await act({ ...publish, version: revised.version })
+  assert.ok(published.challenges[0].published)
+  assert.deepEqual(published.items, before.items)
+  await assert.rejects(act({ ...edit, previous: published.challenges[0] }), Invalid)
+  await assert.rejects(execute(db, today, 'demo', join), Invalid)
+  await Promise.all([act(join), act(join)])
+  const joined = (await act()).items.filter((i) => i.challenge === draft.id)
+  assert.equal(joined.length, 1)
+  const [i] = joined
+  assert.equal(i.title, 'Одна глава')
+  assert.equal(i.time, '15:45')
+  assert.equal(i.target, 2)
+  assert.equal(firstDay(i, today), shift(today, 1))
+  const mark = { type: 'mark', done: true, id: i.id }
+  await assert.rejects(act({ ...mark, date: today }), Invalid)
+  await assert.rejects(act({ type: 'edit', id: i.id, plan }), Invalid)
+  for (const n of [1, 3]) {
+    const date = shift(today, n)
+    await act({ ...mark, date }, date)
+  }
+  const finishedItem = (await act()).items.find((item) => item.id === i.id)!
+  assert.ok(finished(finishedItem))
+  assert.ok(!scheduled(finishedItem, shift(today, 8)))
+  assert.equal(summary([finishedItem]).total, 12)
+})
+test('Разовая задача в челлендже начинается не раньше дня принятия и приносит очки только один раз', async () => {
+  const spec = { plan: { ...plan, kind: 'task', days: [] }, description: '', target: 1 }
+  await assert.rejects(act({ type: 'draft', spec: { ...spec, target: 2 } }), Invalid)
+  const draft = (await act({ type: 'draft', spec })).challenges[0]
+  await act({ type: 'publish', id: draft.id, version: draft.version })
+  const date = shift(today, 2)
+  const i = (await act({ type: 'join', challenge: draft.id }, date)).items.at(-1)!
+  assert.equal(i.kind, 'task')
+  assert.equal(i.date, date)
+  assert.equal(i.time, plan.time)
+  const mark = { type: 'mark', id: i.id, done: true, date }
+  await act(mark, date)
+  const complete = (await act(mark, date)).items.at(-1)!
+  assert.ok(finished(complete))
+  assert.equal(summary([complete]).total, 6)
+  assert.ok(!scheduled(complete, shift(date, 1)))
+  const reopened = (await act({ ...mark, done: false }, date)).items.at(-1)!
+  assert.ok(!finished(reopened))
+  assert.equal(summary([reopened]).total, 0)
+})
 test('Перезапуск сохраняет данные на диске', async () => {
+  await act({ type: 'draft', spec: { plan, description: 'Черновик после перезапуска', target: 7 } })
   const snapshot = await act({ type: 'rename', name: 'Тест' })
   await db.close()
   db = await connect(dir)
