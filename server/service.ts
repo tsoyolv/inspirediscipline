@@ -1,0 +1,134 @@
+import { z } from 'zod'
+import {
+  areas,
+  catalog,
+  daily,
+  done,
+  finished,
+  scheduled,
+  symbols,
+  type Action,
+  type Entry,
+  type Item,
+  type Space,
+  type State,
+} from '../shared/model.js'
+import { insert, type Database, type Query } from './db.js'
+
+export class Invalid extends Error {}
+const text = (max: number) => z.string().trim().min(1).max(max)
+const date = z.iso.date().refine((d) => d >= '1900-01-01' && d < '2200-01-01')
+const plan = z
+  .object({
+    title: text(96),
+    kind: z.enum(['task', 'habit']),
+    icon: z.enum(symbols),
+    area: z.enum(Object.keys(areas) as [keyof typeof areas]),
+    points: z.union([z.literal(3), z.literal(6), z.literal(9)]),
+    days: z.array(z.number().int().min(1).max(7)).max(7),
+    date,
+    time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$|^$/),
+  })
+  .refine((p) =>
+    p.kind === 'habit'
+      ? p.days.length > 0 && p.days.length === new Set(p.days).size
+      : p.days.length === 0,
+  )
+const id = z.uuid()
+const schema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('create'), plan }),
+  z.object({ type: z.literal('edit'), id, plan }),
+  z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
+  z.object({ type: z.literal('mark'), id, date, done: z.boolean() }),
+  z.object({ type: z.literal('join'), challenge: text(60) }),
+  z.object({ type: z.literal('rename'), name: text(32) }),
+])
+
+async function read(q: Query, space: Space, today: string): Promise<State> {
+  const [{ name }] = await q<{ name: string }>('SELECT name FROM yd_profiles WHERE id=$1 FOR UPDATE', [
+    space,
+  ])
+  const items = await q<Item>(
+    `SELECT id, title, kind, icon, area, points, days, start_day::text AS date,
+    at_time AS time, challenge, target, archived FROM yd_items WHERE owner=$1 ORDER BY seq`,
+    [space],
+  )
+  const entries = await q<Entry & { item: string }>(
+    `SELECT item, day::text AS date, e.points, e.area FROM yd_entries e
+    JOIN yd_items i ON i.id=e.item WHERE i.owner=$1 ORDER BY e.day`,
+    [space],
+  )
+  const index = new Map(items.map((item) => [item.id, item]))
+  for (const item of items) item.log = []
+  for (const { item, ...entry } of entries) index.get(item)!.log.push(entry)
+  return { today, name, space, items }
+}
+
+async function apply(q: Query, s: State, a: Action) {
+  if (a.type === 'rename') {
+    await q('UPDATE yd_profiles SET name=$1 WHERE id=$2', [a.name, s.space])
+    return
+  }
+  if (a.type === 'create') {
+    await insert(q, s.space, a.plan)
+    return
+  }
+  if (a.type === 'join') {
+    const c = catalog.find((c) => c.id === a.challenge)
+    if (!c) throw new Invalid('Челлендж не найден')
+    if (!s.items.some((item) => item.challenge === c.id)) {
+      await insert(
+        q,
+        s.space,
+        { ...c, kind: 'habit', time: '', date: s.today, days: daily },
+        c.id,
+        c.target,
+      )
+    }
+    return
+  }
+  const i = s.items.find((item) => item.id === a.id)
+  if (!i) throw new Invalid('Дело не найдено')
+  if (a.type === 'mark') {
+    if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
+    if (done(i, a.date) === a.done) return
+    if (!a.done) {
+      await q('DELETE FROM yd_entries WHERE item=$1 AND day=$2', [i.id, a.date])
+    } else {
+      if (!scheduled(i, a.date) || (i.challenge && finished(i))) {
+        throw new Invalid('Это дело не запланировано на выбранный день')
+      }
+      await q('INSERT INTO yd_entries (item,day,points,area) VALUES ($1,$2,$3,$4)', [
+        i.id,
+        a.date,
+        i.points,
+        i.area,
+      ])
+    }
+    return
+  }
+  if (i.challenge) throw new Invalid('Условия челленджа закреплены')
+  if (a.type === 'archive') {
+    await q('UPDATE yd_items SET archived=$1 WHERE id=$2', [a.archived, i.id])
+    return
+  }
+  const p = a.plan
+  if (p.kind !== i.kind || i.archived || (i.kind === 'task' && i.log.length && i.date !== p.date)) {
+    throw new Invalid('Для переноса выполненной задачи сначала снимите отметку')
+  }
+  await q(
+    `UPDATE yd_items SET title=$2,icon=$3,area=$4,points=$5,days=$6,start_day=$7,at_time=$8 WHERE id=$1`,
+    [i.id, p.title, p.icon, p.area, p.points, p.days, p.date, p.time],
+  )
+}
+
+export async function execute(db: Database, today: string, space: Space, body?: unknown) {
+  return db.transaction(async (q) => {
+    const before = await read(q, space, today)
+    if (body === undefined) return before
+    const action = schema.safeParse(body)
+    if (!action.success) throw new Invalid('Проверьте название, дату, время и дни недели')
+    await apply(q, before, action.data)
+    return read(q, space, today)
+  })
+}

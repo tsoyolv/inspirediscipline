@@ -1,0 +1,140 @@
+import { PGlite } from '@electric-sql/pglite'
+import pg from 'pg'
+import { mkdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { catalog, daily, shift, type Plan, type Space } from '../shared/model.js'
+
+export interface Query {
+  <T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>
+}
+export interface Database {
+  transaction: <T>(fn: (query: Query) => Promise<T>) => Promise<T>
+  close: () => Promise<void>
+}
+
+export async function connect(dataDir: string, url?: string): Promise<Database> {
+  if (url) {
+    const pool = new pg.Pool({ connectionString: url })
+    return {
+      async transaction(fn) {
+        const c = await pool.connect()
+        try {
+          await c.query('BEGIN')
+          const result = await fn(async (sql, params) => (await c.query(sql, params)).rows)
+          await c.query('COMMIT')
+          return result
+        } catch (e) {
+          await c.query('ROLLBACK')
+          throw e
+        } finally {
+          c.release()
+        }
+      },
+      close: () => pool.end(),
+    }
+  }
+  if (dataDir !== 'memory://') await mkdir(dataDir, { recursive: true })
+  const db = new PGlite(dataDir)
+  await db.waitReady
+  return {
+    transaction: (fn) =>
+      db.transaction((tx) =>
+        fn(async <T>(sql: string, params?: unknown[]) => (await tx.query<T>(sql, params)).rows),
+      ),
+    close: () => db.close(),
+  }
+}
+
+export async function insert(
+  q: Query,
+  space: Space,
+  plan: Plan,
+  challenge: string | null = null,
+  target = 21,
+) {
+  const id = randomUUID()
+  await q(
+    `INSERT INTO yd_items
+    (id,owner,title,kind,icon,area,points,days,start_day,at_time,challenge,target)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [
+      id,
+      space,
+      plan.title,
+      plan.kind,
+      plan.icon,
+      plan.area,
+      plan.points,
+      plan.days,
+      plan.date,
+      plan.time,
+      challenge,
+      plan.kind === 'task' ? 1 : target,
+    ],
+  )
+  return id
+}
+
+async function seed(q: Query, today: string) {
+  const demo: [string, Plan['icon'], Plan['area'], Plan['points'], string, number[]][] = [
+    ['Стакан воды', 'water', 'health', 3, '07:30', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]],
+    ['Утренняя зарядка', 'sport', 'health', 6, '08:00', [0, 1, 2, 3, 5, 6, 7, 9]],
+    ['Читать 20 минут', 'book', 'learning', 6, '10:00', [1, 2, 3, 4, 5, 6, 8, 9]],
+    ['Составить план на неделю', 'work', 'work', 6, '14:00', []],
+    [catalog[0].title, 'walk', 'health', 9, '18:00', [1, 2, 3, 4, 5, 6, 7]],
+    ['Позвонить родителям', 'phone', 'people', 3, '20:00', []],
+  ]
+  for (const [title, icon, area, points, time, history] of demo) {
+    const challenge = icon === 'walk' ? catalog[0] : null
+    const id = await insert(
+      q,
+      'demo',
+      {
+        title,
+        icon,
+        area,
+        points,
+        time,
+        kind: history.length ? 'habit' : 'task',
+        days: history.length ? daily : [],
+        date: shift(today, -(history.at(-1) ?? 0)),
+      },
+      challenge?.id,
+      challenge?.target,
+    )
+    for (const offset of history) {
+      await q('INSERT INTO yd_entries (item,day,points,area) VALUES ($1,$2,$3,$4)', [
+        id,
+        shift(today, -offset),
+        points,
+        area,
+      ])
+    }
+  }
+}
+
+export async function initialize(db: Database, today: string) {
+  await db.transaction(async (q) => {
+    await q(`CREATE TABLE IF NOT EXISTS yd_profiles (
+      id text PRIMARY KEY, name text NOT NULL
+    )`)
+    await q(`CREATE TABLE IF NOT EXISTS yd_items (
+      id uuid PRIMARY KEY, owner text NOT NULL REFERENCES yd_profiles,
+      title text NOT NULL, kind text NOT NULL CHECK (kind IN ('task','habit')),
+      icon text NOT NULL, area text NOT NULL, points int NOT NULL CHECK (points IN (3,6,9)),
+      days int[] NOT NULL, start_day date NOT NULL, at_time text NOT NULL,
+      challenge text, target int NOT NULL CHECK (target > 0),
+      archived boolean NOT NULL DEFAULT false, seq bigserial, UNIQUE (owner,challenge)
+    )`)
+    await q(`CREATE TABLE IF NOT EXISTS yd_entries (
+      item uuid REFERENCES yd_items, day date NOT NULL,
+      points int NOT NULL CHECK (points IN (3,6,9)), area text NOT NULL,
+      PRIMARY KEY (item,day)
+    )`)
+    await q("INSERT INTO yd_profiles VALUES ('personal', 'Мой профиль') ON CONFLICT DO NOTHING")
+    const created = await q(
+      "INSERT INTO yd_profiles VALUES ('demo','Олег') ON CONFLICT DO NOTHING RETURNING id",
+    )
+    if (created.length) await seed(q, today)
+  })
+}

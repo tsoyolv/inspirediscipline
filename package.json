@@ -3,22 +3,29 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20.19.0" },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "dev:api": "tsx watch server/index.ts",
+    "dev:api": "PHONE=0 node --watch --import tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build && tsc -p tsconfig.server.json",
     "start": "npm run build && npm run serve",
     "serve": "node dist/server/index.js",
-    "test": "tsx --test tests/*.test.ts",
-    "test:ui": "npm run build && tsx tests/browser.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:ui": "npm run build && node --import tsx tests/browser.ts",
+    "test:webkit": "PLAYWRIGHT_BROWSERS_PATH=0 BROWSER=webkit node --import tsx tests/browser.ts",
+    "setup:webkit": "PLAYWRIGHT_BROWSERS_PATH=0 playwright-core install webkit",
+    "test:phone": "node --import tsx tests/phone.ts",
+    "format": "prettier --write src server shared tests index.html vite.config.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@fontsource-variable/manrope": "^5.2.0",
     "lucide-react": "^0.545.0",
     "pg": "^8.16.3",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "zod": "^4.1.0"
@@ -29,6 +36,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "playwright-core": "^1.55.0",
+    "prettier": "^3.10.2",
     "tsx": "^4.20.0",
     "typescript": "~5.9.3",
     "vite": "^7.2.0"

@@ -1,0 +1,97 @@
+import { createServer, type IncomingMessage } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { istanbulDate } from '../shared/model.js'
+import type { Database } from './db.js'
+import { execute, Invalid } from './service.js'
+
+const mime: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+}
+
+async function body(req: IncomingMessage) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json')
+    throw new Invalid('Ожидается JSON')
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of req) {
+    length += chunk.length
+    if (length > 16384) throw new Invalid('Слишком большой запрос')
+    chunks.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString())
+  } catch {
+    throw new Invalid('Не удалось прочитать запрос')
+  }
+}
+
+export interface Access {
+  phone?: { address: string; key: string }
+  links?: string[]
+}
+
+export function createApp(
+  db: Database,
+  access: Access = {},
+  date = istanbulDate,
+  root = path.resolve('dist/web'),
+) {
+  return createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    )
+    res.setHeader('Cache-Control', 'no-store')
+    const json = (code: number, data: unknown) => {
+      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify(data))
+    }
+    try {
+      const host = (req.headers.host || '').split(':')[0]
+      const allowed = access.phone
+        ? host === access.phone.address
+        : ['127.0.0.1', 'localhost'].includes(host)
+      if (!allowed) return json(403, { error: 'Только локальный доступ' })
+      const url = new URL(req.url || '/', 'http://127.0.0.1')
+      const route = url.pathname
+      if (route === '/api/phone' && !access.phone && req.method === 'GET')
+        return json(200, access.links || [])
+      if (route === '/api/state') {
+        if (access.phone && req.headers.authorization !== 'Bearer ' + access.phone.key) {
+          return json(401, {
+            error: 'Откройте свежий QR-код на Mac и снова наведите на него камеру телефона.',
+          })
+        }
+        if (req.method !== 'GET' && req.method !== 'POST')
+          return json(405, { error: 'Метод не поддерживается' })
+        const space = url.searchParams.get('space')
+        if (space !== 'demo' && space !== 'personal') throw new Invalid('Выберите профиль')
+        const input = req.method === 'POST' ? await body(req) : undefined
+        return json(200, await execute(db, date(), space, input))
+      }
+      const file = route === '/' ? 'index.html' : route.slice(1)
+      if (
+        req.method === 'GET' &&
+        /^(assets\/)?[a-zA-Z0-9._-]+$/.test(file) &&
+        mime[path.extname(file)]
+      ) {
+        const bytes = await readFile(path.join(root, file))
+        res.writeHead(200, { 'Content-Type': mime[path.extname(file)] })
+        return res.end(bytes)
+      }
+      json(404, { error: 'Страница не найдена' })
+    } catch (e) {
+      if (e instanceof Invalid) return json(400, { error: e.message })
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return json(404, { error: 'Файл не найден' })
+      console.error(e)
+      json(500, { error: 'Не удалось сохранить данные. Повторите попытку.' })
+    }
+  })
+}

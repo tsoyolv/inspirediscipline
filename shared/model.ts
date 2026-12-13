@@ -1,0 +1,167 @@
+export const areas = {
+  health: 'Здоровье',
+  learning: 'Развитие',
+  work: 'Карьера',
+  people: 'Отношения',
+} as const
+export const symbols = [
+  'water',
+  'sport',
+  'book',
+  'walk',
+  'work',
+  'phone',
+  'moon',
+  'sun',
+  'music',
+  'heart',
+  'plant',
+  'bike',
+  'coffee',
+  'pencil',
+  'apple',
+  'goal',
+] as const
+export const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+export const daily = [1, 2, 3, 4, 5, 6, 7]
+export const levelSize = 63
+export type Area = keyof typeof areas
+export type SymbolName = (typeof symbols)[number]
+export type Space = 'demo' | 'personal'
+export type Reward = 3 | 6 | 9
+export interface Plan {
+  title: string
+  kind: 'habit' | 'task'
+  icon: SymbolName
+  area: Area
+  points: Reward
+  days: number[]
+  date: string
+  time: string
+}
+export interface Entry {
+  date: string
+  points: Reward
+  area: Area
+}
+export interface Item extends Plan {
+  id: string
+  challenge: string | null
+  target: number
+  archived: boolean
+  log: Entry[]
+}
+export interface State {
+  today: string
+  space: Space
+  name: string
+  items: Item[]
+}
+export interface Challenge extends Pick<Plan, 'title' | 'area' | 'icon' | 'points'> {
+  id: string
+  description: string
+  target: number
+}
+export const catalog: Challenge[] = [
+  {
+    id: 'walk',
+    title: '10 000 шагов',
+    area: 'health',
+    icon: 'walk',
+    points: 9,
+    description:
+      'Проходите по 10 000 шагов в день. Можно разбить прогулку на несколько коротких выходов.',
+    target: 14,
+  },
+  {
+    id: 'book',
+    title: 'Глава за главой',
+    area: 'learning',
+    icon: 'book',
+    points: 6,
+    description: 'Каждый день читайте одну главу книги. Выбирайте то, к чему хочется вернуться завтра.',
+    target: 21,
+  },
+  {
+    id: 'focus',
+    title: 'Час без отвлечений',
+    area: 'work',
+    icon: 'goal',
+    points: 9,
+    description: 'Отключите уведомления и посвятите час одной важной задаче.',
+    target: 7,
+  },
+  {
+    id: 'heart',
+    title: 'На связи',
+    area: 'people',
+    icon: 'heart',
+    points: 3,
+    description: 'Каждый день пишите или звоните одному из близких, с кем давно не общались.',
+    target: 7,
+  },
+]
+export type Action =
+  | { type: 'create'; plan: Plan }
+  | { type: 'edit'; id: string; plan: Plan }
+  | { type: 'archive'; id: string; archived: boolean }
+  | { type: 'mark'; id: string; date: string; done: boolean }
+  | { type: 'join'; challenge: string }
+  | { type: 'rename'; name: string }
+
+export function istanbulDate(now = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now)
+}
+export function shift(date: string, n: number) {
+  const d = new Date(date)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+export const weekday = (date: string) => new Date(date).getUTCDay() || 7
+export const weekOf = (date: string) => daily.map((d) => shift(date, d - weekday(date)))
+export const done = (item: Item, date: string) => item.log.some((e) => e.date === date)
+export const finished = (item: Item) => item.log.length >= item.target
+export const overdue = (item: Item, today: string) =>
+  item.kind === 'task' && !item.archived && !item.log.length && item.date < today
+
+// Check-ins remain visible on their original date after edits and archiving.
+export function scheduled(item: Item, date: string) {
+  if (done(item, date)) return true
+  if (item.archived || date < item.date) return false
+  if (item.kind === 'task') return date === item.date && !item.log.length
+  if (item.challenge && finished(item) && date > item.log.at(-1)!.date) return false
+  return item.days.includes(weekday(date))
+}
+export function streak(item: Item, date: string) {
+  if (item.kind === 'task' || !item.days.length) return 0
+  let count = 0
+  const dates = new Set(item.log.map((e) => e.date))
+  let cursor =
+    item.challenge && finished(item) && date > item.log.at(-1)!.date ? item.log.at(-1)!.date : date
+  while (cursor >= item.date) {
+    if (item.days.includes(weekday(cursor))) {
+      if (dates.has(cursor)) count++
+      else if (cursor !== date) break
+    }
+    cursor = shift(cursor, -1)
+  }
+  return count
+}
+export function summary(items: Item[]) {
+  const scores = { health: 0, learning: 0, work: 0, people: 0 }
+  let total = 0,
+    count = 0
+  for (const item of items) {
+    for (const e of item.log) {
+      scores[e.area] += e.points
+      total += e.points
+      count++
+    }
+  }
+  return { scores, total, count, level: Math.floor(total / levelSize) + 1, xp: total % levelSize }
+}
