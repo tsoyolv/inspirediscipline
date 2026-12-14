@@ -42,7 +42,7 @@ import {
   visibleRow,
   type Highlight,
 } from './ui.js'
-import { initialSpace, local, openChannel, rememberSpace, watchForeground } from './session.js'
+import { local, openChannel, ownerSpace, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
   PhoneAccessError,
@@ -101,7 +101,7 @@ function App({
   const [pending, setPending] = useState<Mark[]>([])
   const queue = useRef<Write[]>([])
   const updating = useRef(false)
-  const space = useRef<Space>(session && session.owner !== 'personal' ? session.owner : initialSpace)
+  const space = useRef<Space>(session && session.owner !== 'personal' ? session.owner : ownerSpace)
   const snapshot = useRef<Snapshot | undefined>(undefined)
   const anchor = useRef<ReturnType<typeof visibleRow>>(undefined)
   const restoreListFocus = useRef<(() => void) | undefined>(undefined)

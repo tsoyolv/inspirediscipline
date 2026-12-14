@@ -91,12 +91,14 @@ export function readPhoneLink() {
   return hash.startsWith('#invite=') ? hash.slice(8) : ''
 }
 
-// A new tab inherits the last choice. Reloading an existing tab keeps its own plan.
+// Each tab keeps its own choice, including QR logins without a document reload.
 const chosen = storage('sessionStorage', 'space') ?? storage('localStorage', 'space')
-export const initialSpace: Space = chosen === 'personal' ? 'personal' : 'demo'
-storage('sessionStorage', 'space', initialSpace)
+export let ownerSpace: 'personal' | 'demo' = chosen === 'personal' ? 'personal' : 'demo'
+storage('sessionStorage', 'space', ownerSpace)
 
 export function rememberSpace(space: Space) {
+  if (space !== 'personal' && space !== 'demo') return
+  ownerSpace = space
   storage('sessionStorage', 'space', space)
   storage('localStorage', 'space', space)
 }

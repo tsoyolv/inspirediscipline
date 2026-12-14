@@ -302,9 +302,30 @@ async function phoneSessions(
         await p.keyboard.press('Enter')
         await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
       }
+      // Scanning a fresh code in the same tab changes only the URL fragment.
+      // The owner should see the last selected plan, even when storage is blocked.
+      const reloginOwner = async () => {
+        await tap(p, 'Мой профиль')
+        await tap(p, 'Выйти')
+        await p.getByText(/Вы вышли из профиля/).waitFor()
+        await p.goto(await invite())
+        await p.getByRole('heading', { name: 'Сегодня', exact: true }).waitFor()
+      }
+      await reloginOwner()
+      assert.equal(await created.count(), 1, 'После повторного входа должен открыться личный план')
       if (!blocked) {
         assert.equal(await p.evaluate(() => localStorage.getItem('key')), null)
         await p.reload()
+        await created.waitFor()
+        await tap(p, 'Мой профиль')
+        await tap(p, 'Вернуться в демо')
+        const demo = p.getByRole('checkbox', { name: 'Читать 20 минут', checked: true })
+        await demo.waitFor()
+        await reloginOwner()
+        assert.equal(await demo.count(), 1, 'После повторного входа должен открыться выбранный демоплан')
+        assert.equal(await created.count(), 0)
+        await tap(p, 'Демо')
+        await tap(p, 'Открыть личный план')
         await created.waitFor()
         await offlineLogout()
         await p.goto(renewed)
