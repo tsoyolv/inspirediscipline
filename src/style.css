@@ -102,6 +102,7 @@ summary:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
+.recipient-picker:focus-within,
 .calendar:focus-within {
   outline: 3px solid #b25a04;
   outline-offset: 2px;
@@ -1141,6 +1142,35 @@ input::-webkit-date-and-time-value {
 .qr {
   display: grid;
   place-items: center;
+}
+/* Allow the selected name and number to wrap while keeping the platform picker. */
+.recipient-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  position: relative;
+  align-items: center;
+  gap: 10px;
+  margin-top: 7px;
+  min-height: 46px;
+  border: 1px solid var(--control);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #f7f9f8;
+  font-size: 1rem;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+.recipient-picker .account-id {
+  margin-top: 3px;
+  font-size: 0.8125rem;
+}
+.recipient-picker select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 .toast {
   position: fixed;

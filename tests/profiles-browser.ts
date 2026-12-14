@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { connect, initialize, type Database } from '../server/db.js'
-import { directory } from '../server/access.js'
+import { directory, issue } from '../server/access.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
 
@@ -14,6 +14,101 @@ const day = '2026-12-13'
 const title = 'Моя прогулка'
 const tap = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).tap()
 const habit = (p: Page, checked?: boolean) => p.getByRole('checkbox', { name: title, checked })
+
+async function namesakes(
+  laptop: Page,
+  phone: Page,
+  db: Database,
+  links: string[],
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const name = 'Александра Константинопольская'
+  const plans = ['Забрать заказ', 'Купить билет']
+  const numbers = ['a197b331', 'a197b332']
+  for (const [i, number] of numbers.entries()) {
+    const ticket = await issue(db, links, { name, creationId: '73e65ef0-3fc2-4294-82ae-0000' + number })
+    await execute(db, day, ticket.profile.id, {
+      type: 'create',
+      plan: {
+        title: plans[i],
+        kind: 'task',
+        icon: 'work',
+        area: 'work',
+        points: 3,
+        time: '',
+        date: day,
+        days: [],
+      },
+    })
+  }
+  await laptop.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const select = laptop.getByRole('combobox', { name: 'Для кого', exact: true })
+  const picker = laptop.locator('.recipient-picker')
+  const qr = laptop.locator('.qr svg')
+  const checkChoice = async (number: string, issued: boolean) => {
+    assert.equal(await picker.locator('bdi').innerText(), name)
+    assert.equal(await picker.locator('.account-id').innerText(), 'Профиль · ' + number)
+    const result = await picker.evaluate((el) => {
+      const dialog = el.closest('dialog')!
+      const view = dialog.getBoundingClientRect()
+      const choice = el.getBoundingClientRect()
+      const code = dialog.querySelector('.qr svg')?.getBoundingClientRect()
+      const hit = document.elementFromPoint(
+        choice.left + choice.width / 2,
+        choice.top + choice.height / 2,
+      )
+      return {
+        start: view.top,
+        end: view.bottom - 34,
+        top: choice.top,
+        bottom: choice.bottom,
+        code: code?.bottom,
+        hit: hit === el.querySelector('select'),
+        fits: el.scrollWidth <= el.clientWidth && dialog.scrollWidth <= dialog.clientWidth,
+      }
+    })
+    assert.ok(
+      result.fits && result.hit && result.top >= result.start && result.bottom <= result.end,
+      JSON.stringify(result),
+    )
+    if (issued) assert.ok(result.code && result.code <= result.end, JSON.stringify(result))
+  }
+  for (const [width, height] of [
+    [375, 667],
+    [430, 870],
+  ]) {
+    await laptop.setViewportSize({ width, height })
+    await phone.setViewportSize({ width, height })
+    for (const [i, number] of numbers.entries()) {
+      const scale = width === 375 ? [100, 200][i] : [200, 100][i]
+      await laptop.evaluate((scale) => {
+        const style = document.documentElement.style
+        style.fontSize = scale + '%'
+        style.setProperty('--safe-top', '44px')
+        style.setProperty('--safe-bottom', '34px')
+      }, scale)
+      await select.focus()
+      await select.selectOption({ label: number + ' · ' + name })
+      await qr.waitFor({ state: 'hidden' })
+      await checkChoice(number, false)
+      await snap(laptop, 'invite-namesakes-' + width + '-' + scale)
+      const issued = laptop.waitForResponse((r) => r.url().endsWith('/api/invites'))
+      await tap(laptop, 'Получить QR-код')
+      const ticket = await (await issued).json()
+      await qr.waitFor()
+      await checkChoice(number, true)
+      await phone.goto(ticket.links[0])
+      await phone.getByRole('checkbox', { name: plans[i] }).waitFor()
+      assert.equal(await phone.getByRole('checkbox', { name: plans[1 - i] }).count(), 0)
+      await tap(phone, 'Мой профиль')
+      assert.equal(await phone.locator('.account-id').innerText(), 'Профиль · ' + number)
+      await tap(phone, 'Выйти')
+      await phone.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
+    }
+  }
+  await laptop.evaluate(() => document.documentElement.removeAttribute('style'))
+  await laptop.setViewportSize({ width: 375, height: 750 })
+}
 
 async function phoneSessions(
   laptop: Page,
@@ -247,6 +342,7 @@ async function phoneSessions(
         await p.reload()
         await p.getByRole('heading', { name: /QR-код/ }).waitFor()
         assert.equal(await personal.count(), 0)
+        await namesakes(laptop, p, db, links, snap)
       } else {
         await p.reload()
         await p.getByRole('heading', { name: /QR-код/ }).waitFor()

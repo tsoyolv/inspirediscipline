@@ -1,6 +1,6 @@
-import { Activity, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { QrCode, UserPlus } from 'lucide-react'
+import { ChevronDown, QrCode, UserPlus } from 'lucide-react'
 import type { Invitation, Profile, Session } from '../shared/model.js'
 import { requestId } from './api.js'
 import { shortId, readPhoneLink, storedSession, storeSession, watchForeground } from './session.js'
@@ -45,6 +45,15 @@ export function Phone() {
   const [ended, setEnded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const picker = useRef<HTMLSpanElement>(null)
+  const firstCode = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // The submit button may have scrolled the recipient out of view with enlarged text.
+    // On very short screens give the scannable code priority.
+    if (!issue) return
+    picker.current?.scrollIntoView({ block: 'nearest' })
+    firstCode.current?.scrollIntoView({ block: 'nearest' })
+  }, [issue])
   useEffect(() => {
     if (busy) return
     let current = true
@@ -112,6 +121,13 @@ export function Phone() {
     }
   }
   const creating = choice === 'new'
+  const profiles = directory?.profiles ?? []
+  // A newly created account may not be in the directory until the next refresh.
+  const recipients =
+    issue && choice !== 'personal' && !profiles.some((p) => p.id === choice)
+      ? [...profiles, issue.profile]
+      : profiles
+  const recipient = recipients.find((p) => p.id === choice)
   return (
     <form
       className="stack"
@@ -142,29 +158,31 @@ export function Phone() {
         <>
           <label>
             Для кого
-            <select
-              value={choice}
-              disabled={busy}
-              onChange={(e) => {
-                setEnded(false)
-                setIssue(undefined)
-                setError('')
-                choose(e.target.value)
-              }}
-            >
-              <option value="personal">Мой телефон</option>
-              <option value="new">Новый пользователь</option>
-              {directory.profiles.map((p) => (
-                <option value={p.id} key={p.id}>
-                  {p.name} · {shortId(p.id)}
-                </option>
-              ))}
-              {issue && choice !== 'personal' && !directory.profiles.some((p) => p.id === choice) && (
-                <option value={choice}>
-                  {issue.profile.name} · {shortId(choice)}
-                </option>
-              )}
-            </select>
+            <span className="recipient-picker" ref={picker}>
+              <span aria-hidden="true">
+                <bdi>{recipient?.name ?? (creating ? 'Новый пользователь' : 'Мой телефон')}</bdi>
+                {recipient && <small className="account-id">Профиль · {shortId(recipient.id)}</small>}
+              </span>
+              <ChevronDown size={19} aria-hidden="true" />
+              <select
+                value={choice}
+                disabled={busy}
+                onChange={(e) => {
+                  setEnded(false)
+                  setIssue(undefined)
+                  setError('')
+                  choose(e.target.value)
+                }}
+              >
+                <option value="personal">Мой телефон</option>
+                <option value="new">Новый пользователь</option>
+                {recipients.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {shortId(p.id)} · {p.name}
+                  </option>
+                ))}
+              </select>
+            </span>
           </label>
           {creating && (
             <label>
@@ -180,13 +198,15 @@ export function Phone() {
               />
             </label>
           )}
-          <p>
-            {choice === 'personal'
-              ? 'Код откроет ваш личный план и демо. Для другого человека выберите «Новый пользователь».'
-              : creating
-                ? 'У нового пользователя будет свой пустой план. Для повторного входа выберите его имя в списке.'
-                : 'Код откроет дела и прогресс выбранного пользователя. Показывайте его только владельцу профиля.'}
-          </p>
+          {!issue && (
+            <p>
+              {choice === 'personal'
+                ? 'Код откроет ваш личный план и демо. Для другого человека выберите «Новый пользователь».'
+                : creating
+                  ? 'У нового пользователя будет свой пустой план. Для повторного входа выберите его имя в списке.'
+                  : 'Сверьте номер профиля. Код откроет дела и прогресс выбранного пользователя.'}
+            </p>
+          )}
           {ended && (
             <p className="code-ended" role="status">
               Код больше не действует. Если вход не удался, получите новый код.
@@ -194,13 +214,26 @@ export function Phone() {
           )}
           {issue && (
             <>
-              {issue.links.map((link) => (
-                <div className="qr" key={link}>
-                  <QRCodeSVG value={link} size={218} level="M" marginSize={4} />
+              {issue.links.map((link, index) => (
+                <div className="qr" key={link} ref={index === 0 ? firstCode : undefined}>
+                  <QRCodeSVG
+                    value={link}
+                    size={218}
+                    level="M"
+                    marginSize={4}
+                    title={
+                      recipient
+                        ? 'QR-код для профиля ' + shortId(recipient.id)
+                        : 'QR-код для моего телефона'
+                    }
+                  />
                   {issue.links.length > 1 && <small>{new URL(link).hostname}</small>}
                 </div>
               ))}
               <p role="status">
+                {recipient
+                  ? 'Покажите код только владельцу профиля.'
+                  : 'Код откроет ваш личный план и демо.'}{' '}
                 Подключите телефон к тому же Wi-Fi и наведите камеру на код. Он действует один раз до{' '}
                 {new Date(issue.expires).toLocaleTimeString('ru-RU', {
                   hour: '2-digit',
