@@ -13,6 +13,7 @@ import {
   Footprints,
   GlassWater,
   Heart,
+  Hourglass,
   Moon,
   Music,
   Pencil,
@@ -231,6 +232,7 @@ export function ItemRow({
   open,
   onMark,
   busy,
+  saving,
 }: {
   item: Item
   date?: string
@@ -238,6 +240,7 @@ export function ItemRow({
   open: () => void
   onMark?: () => void
   busy: boolean
+  saving?: boolean
 }) {
   const checked = !!date && done(item, date)
   const count = streak(item, date && date < today ? date : today, today)
@@ -293,20 +296,25 @@ export function ItemRow({
           role="checkbox"
           aria-checked={checked}
           aria-label={item.title}
-          aria-disabled={busy || undefined}
-          onClick={busy ? undefined : onMark}
+          aria-busy={saving || undefined}
+          aria-disabled={busy || saving || undefined}
+          onClick={busy || saving ? undefined : onMark}
           disabled={item.archived || date > today || (!!item.challenge && finished(item) && !checked)}
           title={
-            item.archived
-              ? 'В архиве'
-              : date > today
-                ? 'День ещё не наступил'
-                : checked
-                  ? 'Снять отметку'
-                  : 'Выполнить'
+            saving
+              ? 'Сохраняем отметку…'
+              : item.archived
+                ? 'В архиве'
+                : date > today
+                  ? 'День ещё не наступил'
+                  : checked
+                    ? 'Снять отметку'
+                    : 'Выполнить'
           }
         >
-          <span>{checked ? <Check size={18} strokeWidth={3.1} /> : null}</span>
+          <span>
+            {saving ? <Hourglass size={16} /> : checked ? <Check size={18} strokeWidth={3.1} /> : null}
+          </span>
         </button>
       ) : (
         <button aria-label={'Подробнее · ' + item.title} onClick={open} className="round">

@@ -783,6 +783,11 @@ nav button.fab {
   background: var(--primary);
   border-color: var(--primary);
 }
+.check-button[aria-busy='true'] > span {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--mint);
+}
 .complete strong {
   text-decoration: line-through;
   color: var(--muted);

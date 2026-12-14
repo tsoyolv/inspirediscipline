@@ -46,7 +46,12 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-type Failure = { message: string; refresh?: 'load' | 'qr'; retry?: Write; conflict?: boolean }
+type Failure = { message: string; refresh?: 'load' | 'qr'; retry?: Write[]; conflict?: boolean }
+
+function confirmed(current: State, mark: Mark) {
+  const item = current.items.find((i) => i.id === mark.id)
+  return !!item && done(item, mark.date) === mark.done
+}
 
 function App() {
   const [state, setState] = useState<State>()
@@ -57,7 +62,9 @@ function App() {
   const [listKey, setListKey] = useState(0)
   const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<{ message: string; mark?: Mark }>()
+  const [toast, setToast] = useState<{ message: string; marks?: Mark[] }>()
+  const [pending, setPending] = useState<Mark[]>([])
+  const queue = useRef<Write[]>([])
   const updating = useRef(false)
   const space = useRef<Space>(initialSpace)
   const changes = useRef<BroadcastChannel | null>(null)
@@ -65,8 +72,12 @@ function App() {
   const lastDay = useRef(date)
   const sequence = useRef(0)
 
-  function notify(message: string, mark?: Mark) {
-    setToast({ message, mark })
+  function notify(message: string, marks?: Mark[]) {
+    setToast({ message, marks })
+  }
+  function updateQueue(writes: Write[]) {
+    queue.current = writes
+    setPending(writes.flatMap(({ action }) => (action.type === 'mark' ? [action] : [])))
   }
   function setModal(next?: Modal) {
     if (next && updating.current) return
@@ -85,12 +96,7 @@ function App() {
     setDate((d) => (d === old || switching ? current.today : d))
     setState(current)
     // Another tab can undo a mark while its confirmation is still on screen.
-    setToast((notice) => {
-      const mark = notice?.mark
-      if (!mark) return notice
-      const item = current.items.find((i) => i.id === mark.id)
-      return item && done(item, mark.date) === mark.done ? notice : undefined
-    })
+    setToast((notice) => (notice?.marks?.some((mark) => !confirmed(current, mark)) ? undefined : notice))
   }
   function finishUpdate() {
     updating.current = false
@@ -116,12 +122,11 @@ function App() {
       // A successful background read does not confirm a failed save.
       setError((prev) => {
         if (prev?.refresh) return undefined
-        const action = prev?.retry?.action
-        if (action?.type === 'mark') {
-          const item = current.items.find((i) => i.id === action.id)
-          if (item && done(item, action.date) === action.done) return undefined
-        }
-        return prev
+        if (!prev?.retry) return prev
+        const retry = prev.retry.filter(
+          ({ action }) => action.type !== 'mark' || !confirmed(current, action),
+        )
+        return retry.length ? { ...prev, retry } : undefined
       })
       if (switching) {
         space.current = next
@@ -178,58 +183,55 @@ function App() {
     const timer = setTimeout(() => setToast(undefined), 1700)
     return () => clearTimeout(timer)
   }, [toast])
-  async function act(a: Action, id = requestId()) {
+  function act(action: Action, id = requestId()) {
+    const write = { action, id }
+    if (!updating.current) return submit([write])
+    // Keep distinct taps in order. A second tap on the same pending day is not an undo.
+    if (action.type !== 'mark' || queue.current[0]?.action.type !== 'mark') return
+    if (
+      queue.current.some(
+        ({ action: other }) =>
+          other.type === 'mark' && other.id === action.id && other.date === action.date,
+      )
+    )
+      return
+    updateQueue([...queue.current, write])
+  }
+  async function submit(writes: Write[]) {
     if (updating.current) return
     updating.current = true
     sequence.current++
     setBusy(true)
     setError(undefined)
     setToast(undefined)
-    const write = { action: a, id }
+    updateQueue(writes)
+    const marks: Mark[] = []
+    let points: number | undefined = 0
     try {
-      const { markDelta, replayed, ...next } = await request(space.current, write)
-      showState(next)
-      setModal(undefined)
-      // Reveal our own additions without resetting filters for changes from another device.
-      if (a.type === 'create' || a.type === 'join') setListKey((value) => value + 1)
-      if (markDelta !== 0) changes.current?.postMessage(next.space)
-      if (a.type === 'create' || a.type === 'edit') {
-        if (page === 'day') {
-          const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
-          setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
-        } else if (page !== 'items') navigate('items')
-        notify(
-          a.type === 'edit'
-            ? 'Изменения сохранены'
-            : a.plan.kind === 'task'
-              ? 'Задача создана'
-              : 'Привычка создана',
-        )
-      }
-      if (a.type === 'moveToToday') {
-        setDate(next.today)
-        notify('Задача перенесена на сегодня')
-      }
-      if (a.type === 'draft' || a.type === 'publish') {
-        navigate('challenges')
-        notify(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
-      }
-      if (a.type === 'join') {
-        navigate('day')
-        const joined = next.items.find((i) => i.challenge === a.challenge)
-        if (joined) {
-          const first = firstDay(joined, next.today)
-          if (first <= maxDate) setDate(first)
+      while (queue.current.length) {
+        const write = queue.current[0]
+        const a = write.action
+        const { markDelta, replayed, ...next } = await request(space.current, write)
+        showState(next)
+        setModal(undefined)
+        if (markDelta !== 0) changes.current?.postMessage(next.space)
+        updateQueue(queue.current.slice(1))
+        if (a.type !== 'mark') {
+          afterSave(a, next)
+          if (replayed) notify('Уже сохранено')
+          return
         }
-        notify('Челлендж добавлен в план')
+        marks.push(a)
+        // A replay confirms an earlier write without reporting how many points it changed.
+        points = points === undefined || markDelta === undefined ? undefined : points + markDelta
+        if (queue.current.length) continue
+        if (marks.length > 1) {
+          const change = points ? ' · ' + (points > 0 ? '+' : '') + points + ' ⚡' : ''
+          notify('План обновлён' + change, marks)
+        } else if (replayed) notify('Уже сохранено')
+        else if (a.done) notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', marks)
+        else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', marks)
       }
-      if (a.type === 'rename') notify('Имя сохранено')
-      if (a.type === 'archive') notify(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
-      if (a.type === 'mark') {
-        if (a.done) notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', a)
-        else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', a)
-      }
-      if (replayed) notify('Уже сохранено')
     } catch (e) {
       if (e instanceof EditConflict) {
         showState(e.current)
@@ -237,17 +239,56 @@ function App() {
         return
       }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
+      const remaining = queue.current
+      let message = (e as Error).message
+      if (e instanceof PhoneAccessError) message += ' После входа повторите действие.'
+      if (remaining.length > 1 && !(e instanceof ConnectionError))
+        message += ' Проверьте остальные отметки.'
       setError({
-        message:
-          e instanceof PhoneAccessError
-            ? e.message + ' После входа повторите действие.'
-            : (e as Error).message,
+        message,
         refresh: e instanceof PhoneAccessError ? 'qr' : undefined,
-        retry: !form && e instanceof ConnectionError ? write : undefined,
+        retry: !form && e instanceof ConnectionError ? remaining : undefined,
       })
     } finally {
+      if (queue.current.length) updateQueue([])
       finishUpdate()
     }
+  }
+  function afterSave(a: Exclude<Action, Mark>, next: State) {
+    // Reveal our own additions without resetting filters for changes from another device.
+    if (a.type === 'create' || a.type === 'join') setListKey((value) => value + 1)
+    if (a.type === 'create' || a.type === 'edit') {
+      if (page === 'day') {
+        const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
+        setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
+      } else if (page !== 'items') navigate('items')
+      notify(
+        a.type === 'edit'
+          ? 'Изменения сохранены'
+          : a.plan.kind === 'task'
+            ? 'Задача создана'
+            : 'Привычка создана',
+      )
+    }
+    if (a.type === 'moveToToday') {
+      setDate(next.today)
+      notify('Задача перенесена на сегодня')
+    }
+    if (a.type === 'draft' || a.type === 'publish') {
+      navigate('challenges')
+      notify(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
+    }
+    if (a.type === 'join') {
+      navigate('day')
+      const joined = next.items.find((i) => i.challenge === a.challenge)
+      if (joined) {
+        const first = firstDay(joined, next.today)
+        if (first <= maxDate) setDate(first)
+      }
+      notify('Челлендж добавлен в план')
+    }
+    if (a.type === 'rename') notify('Имя сохранено')
+    if (a.type === 'archive') notify(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
   }
   if (!state)
     return (
@@ -315,6 +356,7 @@ function App() {
     <div className="alert" role="alert">
       <span>
         {error.message}
+        {retry && retry.length > 1 && ' Без подтверждения — ' + retry.length + '.'}
         {error.conflict && !item?.archived && (
           <button
             className="reset-form"
@@ -328,7 +370,7 @@ function App() {
         )}
       </span>
       {retry && (
-        <button className="retry" onClick={() => act(retry.action, retry.id)}>
+        <button className="retry" onClick={() => submit(retry)}>
           Повторить
         </button>
       )}
@@ -453,6 +495,7 @@ function App() {
           <Dashboard
             key={state.space + listKey}
             {...actions}
+            pending={pending}
             date={date}
             go={setDate}
             more={() => navigate('challenges')}

@@ -184,6 +184,7 @@ function Active({ items, open, more }: { items: Item[]; open: (i: Item) => void;
 export function Dashboard({
   state,
   busy,
+  pending,
   mark,
   open,
   add,
@@ -191,12 +192,19 @@ export function Dashboard({
   go,
   more,
   move,
-}: Actions & { date: string; go: (d: string) => void; more: () => void; move: (item: Item) => void }) {
+}: Actions & {
+  date: string
+  pending: { id: string; date: string }[]
+  go: (d: string) => void
+  more: () => void
+  move: (item: Item) => void
+}) {
   const [filter, setFilter] = useState<Filter>('all')
   const { items, today } = state
   const timeFor = (item: Item) => scheduleAt(item, date).time || '24:00'
   const list = byDay(items, date).sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
   const visible = list.filter((i) => filter === 'all' || i.kind === filter)
+  const saving = new Set(pending.filter((m) => m.date === date).map((m) => m.id))
   const late = date === today && filter !== 'habit' ? items.filter((i) => overdue(i, today)) : []
   const n = list.filter((i) => done(i, date)).length
   const points = list
@@ -232,7 +240,8 @@ export function Dashboard({
             item={i}
             open={() => open(i)}
             today={today}
-            busy={busy}
+            busy={busy && !pending.length}
+            saving={saving.has(i.id)}
             date={date}
             onMark={() => mark(i, date)}
           />
