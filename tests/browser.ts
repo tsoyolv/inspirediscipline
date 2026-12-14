@@ -8,6 +8,7 @@ import { createApp } from '../server/http.js'
 import { checkSchedule } from './schedule-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
+import { checkSignOut } from './signout-browser.js'
 import { checkMobile } from './mobile-browser.js'
 import { checkMarks } from './marks-browser.js'
 import { checkHistory } from './history-browser.js'
@@ -210,6 +211,7 @@ try {
   await checkSchedule(browser, snap)
   await checkResume(browser, snap)
   await checkProfiles(browser, snap)
+  await checkSignOut(browser, snap)
   await checkMobile(browser, snap)
   await checkMarks(browser, snap)
   await checkHistory(browser, snap)

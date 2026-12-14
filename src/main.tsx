@@ -41,7 +41,7 @@ import {
   visibleRow,
   type Highlight,
 } from './ui.js'
-import { initialSpace, local, rememberSpace, watchForeground } from './session.js'
+import { initialSpace, local, openChannel, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
   PhoneAccessError,
@@ -228,8 +228,8 @@ function App({
       if (updating.current) pendingRefresh.current = true
       else load()
     })
-    if ('BroadcastChannel' in window) {
-      changes.current = new BroadcastChannel('discipline-state')
+    changes.current = openChannel('discipline-state')
+    if (changes.current) {
       changes.current.onmessage = ({ data }) => {
         if (updating.current || data === space.current) refresh()
       }
@@ -245,6 +245,7 @@ function App({
     scheduleMidnight()
     return () => {
       changes.current?.close()
+      changes.current = null
       stop()
       clearTimeout(midnight)
     }

@@ -1,4 +1,5 @@
 import type { Session, Space } from '../shared/model.js'
+import { requestId } from './api.js'
 
 // Private browsing settings may block even reading the storage object.
 function storage(name: 'localStorage' | 'sessionStorage', key: string, value?: string) {
@@ -12,21 +13,73 @@ function storage(name: 'localStorage' | 'sessionStorage', key: string, value?: s
 
 export const shortId = (id: string) => id.slice(-8)
 export const local = ['127.0.0.1', 'localhost'].includes(location.hostname)
-export function storedSession(): Session | undefined {
+
+export function openChannel(name: string) {
+  try {
+    return new BroadcastChannel(name)
+  } catch {
+    // Some browsers expose the constructor but restrict its use in private tabs.
+    return null
+  }
+}
+
+// Duplicated tabs inherit sessionStorage. Each separate QR login gets its own
+// unrelated marker, so neither the bearer nor any profile identifier is shared.
+export type TabSession = Session & { tabGroup: string }
+const signedOut = 'discipline-signed-out'
+const channel = local ? null : openChannel(signedOut)
+
+export function notifySignOut(session: TabSession) {
+  storage('localStorage', signedOut, session.tabGroup)
+  channel?.postMessage(session.tabGroup)
+}
+
+export function watchSignOut(session: TabSession, clear: () => void) {
+  const receive = (event: MessageEvent) => {
+    if (event.data === session.tabGroup) clear()
+  }
+  const changed = (event: StorageEvent) => {
+    if (event.key === signedOut && event.newValue === session.tabGroup) clear()
+  }
+  const restore = () => {
+    if (storage('localStorage', signedOut) === session.tabGroup) clear()
+  }
+  channel?.addEventListener('message', receive)
+  window.addEventListener('storage', changed)
+  window.addEventListener('pageshow', restore)
+  restore()
+  return () => {
+    channel?.removeEventListener('message', receive)
+    window.removeEventListener('storage', changed)
+    window.removeEventListener('pageshow', restore)
+  }
+}
+
+export function storedSession(): TabSession | undefined {
   try {
     const saved = JSON.parse(storage('sessionStorage', 'session') || 'null')
     if (
       typeof saved?.owner === 'string' &&
       typeof saved.token === 'string' &&
       Number.isFinite(saved.expires)
-    )
+    ) {
+      // Upgrade sessions saved by the previous version once per tab.
+      if (typeof saved.tabGroup !== 'string' || !/^[a-f0-9]{32}$/.test(saved.tabGroup)) {
+        saved.tabGroup = requestId()
+        storeSession(saved)
+      }
+      if (storage('localStorage', signedOut) === saved.tabGroup) {
+        storeSession()
+        return
+      }
       return saved
+    }
   } catch {
     // Invalid browser storage can be replaced by a new invitation.
   }
 }
 
-export function storeSession(session?: Session) {
+export function storeSession(session?: TabSession) {
   storage('sessionStorage', 'session', JSON.stringify(session ?? null))
 }
 

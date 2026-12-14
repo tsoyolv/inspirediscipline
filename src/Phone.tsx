@@ -3,7 +3,16 @@ import { QRCodeSVG } from 'qrcode.react'
 import { ChevronDown, QrCode, UserPlus } from 'lucide-react'
 import type { Invitation, Profile, Session } from '../shared/model.js'
 import { requestId } from './api.js'
-import { shortId, readPhoneLink, storedSession, storeSession, watchForeground } from './session.js'
+import {
+  notifySignOut,
+  shortId,
+  readPhoneLink,
+  storedSession,
+  storeSession,
+  watchForeground,
+  watchSignOut,
+  type TabSession,
+} from './session.js'
 
 type Directory = { profiles: Profile[]; available: boolean; active: string[] }
 
@@ -275,17 +284,19 @@ export function PhoneLogin({ children }: LoginProps) {
   const current = useRef(session)
   const pending = useRef<{ token: string; attempt: string } | undefined>(undefined)
   const sequence = useRef(0)
-  function change(next?: Session) {
+  function change(next?: TabSession) {
     current.current = next
     storeSession(next)
     setSession(next)
   }
   async function authenticate(action: 'login' | 'logout') {
     const n = ++sequence.current
+    const previous = current.current
     lock(true)
     // A reload during a failed account switch must not reopen the previous plan.
     storeSession()
     if (action === 'logout') {
+      if (previous) notifySignOut(previous)
       setSession(undefined)
     }
     setMessage('')
@@ -295,12 +306,14 @@ export function PhoneLogin({ children }: LoginProps) {
       const next = await call<Session>(
         action,
         action === 'login' ? pending.current : {},
-        current.current?.token,
+        previous?.token,
       )
       if (n !== sequence.current) return
       pending.current = undefined
       if (action === 'login') {
-        change(next)
+        // A successful replacement also revokes the old session on the server.
+        if (previous) notifySignOut(previous)
+        change({ ...next, tabGroup: requestId() })
         lock(false)
       } else {
         change()
@@ -318,6 +331,15 @@ export function PhoneLogin({ children }: LoginProps) {
       if (n === sequence.current) setBusy('')
     }
   }
+  useEffect(() => {
+    if (!session) return
+    return watchSignOut(session, () => {
+      if (current.current !== session) return
+      change()
+      lock(true)
+      if (!pending.current) setMessage('Сеанс завершён в другой вкладке. Для входа нужен новый код.')
+    })
+  }, [session])
   useEffect(() => {
     function scan() {
       const link = readPhoneLink()
