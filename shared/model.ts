@@ -29,7 +29,11 @@ export const maxDate = '2199-12-31'
 export const levelSize = 63
 export type Area = keyof typeof areas
 export type SymbolName = (typeof symbols)[number]
-export type Space = 'demo' | 'personal'
+export type Account = 'personal' | `user-${string}`
+export type Space = 'demo' | Account
+export type Profile = { id: Account; name: string }
+export type Invitation = { profile: Profile; links: string[]; expires: number; id: string }
+export type Session = { owner: Account; token: string; expires: number }
 export type Reward = 3 | 6 | 9
 export interface Plan {
   title: string

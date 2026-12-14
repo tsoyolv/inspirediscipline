@@ -25,10 +25,11 @@ import {
   type Item,
   type LocalChallenge,
   type Space,
+  type Session,
   type State,
 } from '../shared/model.js'
 import { Dashboard, Library } from './Dashboard.js'
-import { Details, Phone, Profile, Stats } from './Views.js'
+import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import {
@@ -40,7 +41,7 @@ import {
   visibleRow,
   type Highlight,
 } from './ui.js'
-import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
+import { initialSpace, local, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
   PhoneAccessError,
@@ -51,6 +52,7 @@ import {
 } from './api.js'
 import '@fontsource-variable/manrope'
 import './style.css'
+import { Phone, PhoneLogin } from './Phone.js'
 
 const pages = { day: 'Сегодня', items: 'Мои дела', challenges: 'Челленджи', stats: 'Прогресс' }
 const navIcons = { day: CalendarDays, items: LayoutList, challenges: Trophy, stats: ChartNoAxesColumn }
@@ -63,14 +65,23 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-type Failure = { message: string; refresh?: 'load' | 'qr'; retry?: Write[]; conflict?: boolean }
+type Failure = { message: string; refresh?: boolean; retry?: Write[]; conflict?: boolean }
 
 function confirmed(current: State, mark: Mark) {
   const item = current.items.find((i) => i.id === mark.id)
   return !!item && done(item, mark.date) === mark.done
 }
 
-function App() {
+function App({
+  session,
+  expired,
+  logout,
+}: {
+  session?: Session
+  expired?: () => void
+  logout?: () => void
+}) {
+  const token = session?.token
   const [state, setState] = useState<State>()
   const [date, setDate] = useState(istanbulDate())
   const [page, setPage] = useState<Page>('day')
@@ -83,7 +94,7 @@ function App() {
   const [pending, setPending] = useState<Mark[]>([])
   const queue = useRef<Write[]>([])
   const updating = useRef(false)
-  const space = useRef<Space>(initialSpace)
+  const space = useRef<Space>(session && session.owner !== 'personal' ? session.owner : initialSpace)
   const snapshot = useRef<Snapshot | undefined>(undefined)
   const anchor = useRef<ReturnType<typeof visibleRow>>(undefined)
   const restoreListFocus = useRef<(() => void) | undefined>(undefined)
@@ -156,7 +167,7 @@ function App() {
     }
     const id = ++sequence.current
     try {
-      const current = await request(next, { known: snapshot.current })
+      const current = await request(next, { token, known: snapshot.current })
       if (sequence.current !== id) return
       if (current !== snapshot.current) {
         if (!switching && current.today === snapshot.current?.today)
@@ -180,9 +191,10 @@ function App() {
       }
     } catch (e) {
       if (sequence.current === id) {
+        if (e instanceof PhoneAccessError && expired) return expired()
         const failure: Failure = {
           message: (e as Error).message,
-          refresh: e instanceof PhoneAccessError ? 'qr' : switching ? undefined : 'load',
+          refresh: !switching,
         }
         setError((prev) => (prev && !prev.refresh && !switching ? prev : failure))
       }
@@ -210,10 +222,6 @@ function App() {
       if (updating.current) pendingRefresh.current = true
       else load()
     })
-    const reconnect = () => {
-      if (readPhoneLink()) refresh()
-    }
-    window.addEventListener('hashchange', reconnect)
     if ('BroadcastChannel' in window) {
       changes.current = new BroadcastChannel('discipline-state')
       changes.current.onmessage = ({ data }) => {
@@ -233,9 +241,8 @@ function App() {
       changes.current?.close()
       stop()
       clearTimeout(midnight)
-      window.removeEventListener('hashchange', reconnect)
     }
-  }, [])
+  }, [token])
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(undefined), 1700)
@@ -269,7 +276,10 @@ function App() {
       while (queue.current.length) {
         const write = queue.current[0]
         const a = write.action
-        const { markDelta, replayed, createdId, ...next } = await request(space.current, { write })
+        const { markDelta, replayed, createdId, ...next } = await request(space.current, {
+          token,
+          write,
+        })
         if (a.type === 'archive' || (a.type === 'mark' && modal?.type === 'detail')) {
           restoreListFocus.current = rememberListFocus(a.id, a.type)
         }
@@ -293,6 +303,7 @@ function App() {
         else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', marks)
       }
     } catch (e) {
+      if (e instanceof PhoneAccessError && expired) return expired()
       if (e instanceof EditConflict) {
         showState(e.current)
         setError({ message: e.message, conflict: true })
@@ -301,12 +312,10 @@ function App() {
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
       const remaining = queue.current
       let message = (e as Error).message
-      if (e instanceof PhoneAccessError) message += ' После входа повторите действие.'
       if (remaining.length > 1 && !(e instanceof ConnectionError))
         message += ' Проверьте остальные отметки.'
       setError({
         message,
-        refresh: e instanceof PhoneAccessError ? 'qr' : undefined,
         retry: !form && e instanceof ConnectionError ? remaining : undefined,
       })
     } finally {
@@ -367,9 +376,8 @@ function App() {
     return (
       <div className="loading">
         <img src="/mark.svg" width={52} alt="" />
-        <h2>{error?.refresh === 'qr' ? 'Вход по QR-коду' : error?.message || 'Дисциплина'}</h2>
-        {error?.refresh === 'qr' && <p role="alert">{error.message}</p>}
-        {error?.refresh === 'load' && (
+        <h2>{error?.message || 'Дисциплина'}</h2>
+        {error?.refresh && (
           <button className="primary" onClick={() => load()}>
             Повторить
           </button>
@@ -623,7 +631,7 @@ function App() {
             />
           )}
           {modal.type === 'profile' && (
-            <Profile state={state} busy={busy} save={act} switchSpace={load} />
+            <Profile state={state} busy={busy} save={act} switchSpace={load} logout={logout} />
           )}
           {modal.type === 'phone' && <Phone />}
           {modal.type === 'detail' && item && (
@@ -640,4 +648,14 @@ function App() {
     </div>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  local ? (
+    <App />
+  ) : (
+    <PhoneLogin>
+      {(session, expired, logout) => (
+        <App key={session.owner} session={session} expired={expired} logout={logout} />
+      )}
+    </PhoneLogin>
+  ),
+)

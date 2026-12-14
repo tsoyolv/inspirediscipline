@@ -243,11 +243,12 @@ async function apply(q: Query, s: State, a: Action) {
 export async function execute(
   db: Database,
   today: string,
-  space: Space,
+  resolveSpace: Space | ((q: Query) => Promise<Space>),
   body?: unknown,
   requestId?: unknown,
 ): Promise<StateResponse> {
   return db.transaction(async (q) => {
+    const space = typeof resolveSpace === 'string' ? resolveSpace : await resolveSpace(q)
     const before = await read(q, space, today)
     if (body === undefined) return before
     const action = schema.safeParse(body)

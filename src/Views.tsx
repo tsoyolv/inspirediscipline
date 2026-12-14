@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
-import { Archive, ArchiveRestore, Award, Check, PencilLine, Zap } from 'lucide-react'
+import { useState } from 'react'
+import { Archive, ArchiveRestore, Award, Check, LogOut, PencilLine, Zap } from 'lucide-react'
 import {
   areas,
   catalog,
@@ -23,7 +22,7 @@ import {
 import { Bar, formatDay, formatPlanDate, Icon, Points, repeatLabel, useFieldError } from './ui.js'
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
-import { watchForeground } from './session.js'
+import { shortId } from './session.js'
 
 export function Details({
   state,
@@ -246,11 +245,13 @@ export function Profile({
   busy,
   save,
   switchSpace,
+  logout,
 }: {
   state: State
   busy: boolean
   save: (a: Action, id: string) => void
   switchSpace: (s: Space) => void
+  logout?: () => void
 }) {
   const [previous] = useState(state.name)
   const [name, setName] = useState(previous)
@@ -284,6 +285,9 @@ export function Profile({
           <hr />
         </>
       )}
+      {state.space.startsWith('user-') && (
+        <small className="account-id">Профиль · {shortId(state.space)}</small>
+      )}
       <div className="facts">
         <span>
           <Award size={19} />
@@ -315,7 +319,7 @@ export function Profile({
       >
         {busy ? 'Подождите…' : 'Сохранить'}
       </button>
-      {!demo && (
+      {state.space === 'personal' && (
         <>
           <hr />
           <p>
@@ -331,54 +335,17 @@ export function Profile({
           </button>
         </>
       )}
-    </form>
-  )
-}
-
-export function Phone() {
-  const [links, setLinks] = useState<string[] | null>()
-  useEffect(() => {
-    // The Mac may restart the server while this dialog is still open.
-    let active: AbortController | undefined
-    const load = async () => {
-      active?.abort()
-      active = new AbortController()
-      const { signal } = active
-      try {
-        const response = await fetch('/api/phone', { signal })
-        const codes = response.ok ? await response.json() : null
-        if (!signal.aborted) setLinks(codes)
-      } catch {
-        if (!signal.aborted) setLinks(null)
-      }
-    }
-    load()
-    const { stop } = watchForeground(load)
-    return () => {
-      stop()
-      active?.abort()
-    }
-  }, [])
-  return (
-    <div className="stack">
-      <p>Подключите телефон к тому же Wi-Fi, что и Mac. Наведите камеру на код и откройте ссылку.</p>
-      {links?.map((link) => (
-        <div className="qr" key={link}>
-          <QRCodeSVG value={link} size={210} level="M" marginSize={3} />
-          {links.length > 1 && <small>{new URL(link).hostname}</small>}
-        </div>
-      ))}
-      {links === undefined && <p>Получаем код…</p>}
-      {links === null && <p role="alert">Нет связи с сервером. Проверьте, запущен ли он на Mac.</p>}
-      {links?.length === 0 && (
-        <p role="alert">
-          Нет доступного сетевого адреса. Подключите Mac к Wi-Fi и перезапустите сервер.
-        </p>
+      {logout && (
+        <>
+          <hr />
+          <small>
+            Дела и прогресс сохранятся на Mac. Для нового входа понадобится другой QR-код этого профиля.
+          </small>
+          <button type="button" className="secondary" disabled={busy} onClick={logout}>
+            <LogOut size={18} /> Выйти
+          </button>
+        </>
       )}
-      <small>
-        Код даёт доступ к обоим планам до перезапуска сервера. Используйте его только в доверенной сети и
-        не пересылайте другим.
-      </small>
-    </div>
+    </form>
   )
 }

@@ -1657,3 +1657,32 @@ main > .alert {
     transition: none !important;
   }
 }
+.sign-in {
+  max-width: 380px;
+  margin: auto;
+  text-wrap: balance;
+}
+.sign-in [role='status'],
+.sign-in [role='alert'] {
+  background: var(--mint);
+  padding: 14px;
+  border-radius: 14px;
+}
+.sign-in [role='alert'] {
+  color: #902f1e;
+  background: #fff0ec;
+}
+.qr svg {
+  max-width: 100%;
+  height: auto;
+}
+.account-id {
+  color: var(--primary);
+  font-weight: 720;
+  letter-spacing: 0.02em;
+}
+.code-ended {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--subtle);
+}

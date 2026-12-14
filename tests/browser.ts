@@ -22,12 +22,7 @@ import { checkRotation } from './rotation-browser.js'
 const today = '2026-12-13'
 const db = await connect('memory://')
 await initialize(db, today)
-const server = createApp(
-  db,
-  { links: ['http://192.168.1.3:4317/#only-for-this-test'] },
-  () => today,
-  'test-results/web',
-)
+const server = createApp(db, { links: ['http://192.168.1.3:4317/'] }, () => today, 'test-results/web')
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
@@ -75,6 +70,7 @@ try {
     }
     await button('Закрыть').click()
     await button('Открыть на телефоне').click()
+    await button('Получить QR-код').click()
     await p.locator('.qr svg').waitFor()
     await button('Закрыть').click()
     await check('Читать 20 минут').tap()

@@ -6,6 +6,7 @@ import { constants, gzip } from 'node:zlib'
 import { EditConflict, istanbulDate } from '../shared/model.js'
 import type { Database } from './db.js'
 import { execute, Invalid } from './service.js'
+import { AccessDenied, authorize, directory, issue, login, revoke } from './access.js'
 
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -45,7 +46,7 @@ async function body(req: IncomingMessage) {
 }
 
 export interface Access {
-  phone?: { address: string; key: string }
+  phone?: { address: string }
   links?: string[]
 }
 
@@ -57,6 +58,7 @@ export function createApp(
 ) {
   return createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
@@ -87,18 +89,28 @@ export function createApp(
       if (!allowed) return json(403, { error: 'Только локальный доступ' })
       const url = new URL(req.url || '/', 'http://127.0.0.1')
       const route = url.pathname
-      if (route === '/api/phone' && !access.phone && req.method === 'GET')
-        return json(200, access.links || [])
-      if (route === '/api/state') {
-        if (access.phone && req.headers.authorization !== 'Bearer ' + access.phone.key) {
-          return json(401, {
-            error: 'На Mac нажмите «Открыть на телефоне» и отсканируйте новый QR-код.',
-          })
+      const auth = req.headers.authorization
+      if (!access.phone) {
+        if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)
+          return json(403, { error: 'Только локальный доступ' })
+        if (route === '/api/phone' && req.method === 'GET')
+          return json(200, { available: !!access.links?.length, ...(await directory(db)) })
+        if (route === '/api/invites' && req.method === 'POST')
+          return json(200, await issue(db, access.links ?? [], await body(req)))
+      } else if (req.method === 'POST') {
+        if (route === '/api/login') return json(200, await login(db, await body(req), auth))
+        if (route === '/api/logout') {
+          await db.transaction((q) => revoke(q, auth))
+          return json(200, { ok: true })
         }
+      }
+      if (route === '/api/state') {
         if (req.method !== 'GET' && req.method !== 'POST')
           return json(405, { error: 'Метод не поддерживается' })
-        const space = url.searchParams.get('space')
-        if (space !== 'demo' && space !== 'personal') throw new Invalid('Выберите профиль')
+        const requested = url.searchParams.get('space')
+        const space = access.phone ? authorize(auth, requested) : requested
+        if (typeof space !== 'function' && space !== 'demo' && space !== 'personal')
+          throw new Invalid('Выберите профиль')
         const input = req.method === 'POST' ? await body(req) : undefined
         const result = await execute(db, date(), space, input, req.headers['idempotency-key'])
         // The validator includes the profile and server day, but not a single write's receipt.
@@ -131,6 +143,7 @@ export function createApp(
       }
       json(404, { error: 'Страница не найдена' })
     } catch (e) {
+      if (e instanceof AccessDenied) return json(401, { error: e.message })
       if (e instanceof EditConflict) return json(409, { error: e.message, current: e.current })
       if (e instanceof Invalid) return json(400, { error: e.message })
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return json(404, { error: 'Файл не найден' })

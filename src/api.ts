@@ -5,7 +5,6 @@ import {
   type State,
   type StateResponse,
 } from '../shared/model.js'
-import { phoneKey } from './session.js'
 
 export type Write = { action: Action; id: string }
 export type Snapshot = StateResponse & { etag?: string }
@@ -21,10 +20,10 @@ export function requestId() {
 
 export async function request(
   space: Space,
-  { write, known }: { write?: Write; known?: Snapshot },
+  { write, known, token }: { write?: Write; known?: Snapshot; token?: string },
 ): Promise<Snapshot> {
   const headers: Record<string, string> = {}
-  if (phoneKey) headers.authorization = 'Bearer ' + phoneKey
+  if (token) headers.authorization = 'Bearer ' + token
   if (write) {
     headers['Content-Type'] = 'application/json'
     headers['Idempotency-Key'] = write.id

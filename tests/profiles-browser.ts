@@ -21,16 +21,28 @@ async function phoneSessions(
   snap: (p: Page, name: string) => Promise<void>,
 ) {
   const origin = 'http://discipline.localhost'
-  const phone = { address: '127.0.0.1', key: 'test-initial' }
+  const phone = { address: '127.0.0.1' }
   const server = createApp(db, { phone }, () => day, 'test-results/web')
   server.listen(0, phone.address)
   await once(server, 'listening')
   const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
   try {
-    links.push(origin + '/#' + phone.key)
+    links.push(origin + '/')
     await tap(laptop, 'Открыть на телефоне')
     const qr = laptop.locator('.qr svg')
+    const invite = async (choice = 'personal', name = '') => {
+      await laptop.getByLabel('Для кого').selectOption(choice)
+      if (name) await laptop.getByLabel('Имя пользователя').fill(name)
+      const issued = laptop.waitForResponse((r) => r.url().endsWith('/api/invites'))
+      await laptop
+        .getByRole('button', { name: name ? 'Создать приглашение' : /^(Обновить|Получить) QR-код$/ })
+        .tap()
+      const ticket = await (await issued).json()
+      await qr.waitFor()
+      return ticket.links[0] as string
+    }
     for (const width of [375, 430]) {
+      const firstLink = await invite()
       const before = await qr.innerHTML()
       const p = await laptop.context().newPage()
       const blocked = width === 430
@@ -58,16 +70,16 @@ async function phoneSessions(
             url: target,
             headers: { ...request.headers(), 'if-none-match': '' },
           })
-        if (request.method() === 'POST') writes.push(response.status())
+        if (request.method() === 'POST' && target.includes('/api/state')) writes.push(response.status())
         await route.fulfill({ response })
       })
       await p.goto(origin + '/#expired')
       await p.getByRole('heading', { name: /QR-код/ }).waitFor()
-      await p.getByRole('alert').filter({ hasText: 'Открыть на телефоне' }).waitFor()
+      await p.getByRole('alert').filter({ hasText: 'уже использован' }).waitFor()
       assert.equal(await p.getByRole('button', { name: 'Повторить' }).count(), 0)
       assert.equal(new URL(p.url()).hash, '')
       await snap(p, 'expired-link-' + width)
-      await p.goto(links[0])
+      await p.goto(firstLink)
       await tap(p, 'Демо')
       assert.equal(new URL(p.url()).hash, '')
       await tap(p, 'Открыть личный план')
@@ -76,9 +88,8 @@ async function phoneSessions(
       const name = 'Прогулка после работы ' + width
       await p.getByLabel('Название').fill(name)
 
-      // Rotate the server key with both the QR dialog and a phone form still open.
-      phone.key = 'test-rotated-' + width
-      links[0] = origin + '/#' + phone.key
+      // Expire the session with a phone form still open. On the second device a background read detects it first.
+      await db.transaction((q) => q('UPDATE yd_sessions SET expires=0'))
       if (blocked) {
         const read = p.waitForResponse((r) => r.url().endsWith('/api/state?space=personal'))
         await p.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -86,36 +97,89 @@ async function phoneSessions(
         assert.ok(await denied.request().headerValue('if-none-match'))
         assert.equal(denied.status(), 401)
         assert.equal(denied.headers().etag, undefined)
-      }
-      await tap(p, 'Создать привычку')
-      const alert = p.getByRole('alert').filter({ hasText: 'QR-код' })
+      } else await tap(p, 'Создать привычку')
+      const alert = p.getByRole('heading', { name: 'Вход по QR-коду' })
       await alert.waitFor()
       await snap(p, 'expired-form-' + width)
       await laptop.evaluate(() => window.dispatchEvent(new Event('focus')))
-      await laptop.waitForFunction((old) => document.querySelector('.qr svg')?.innerHTML !== old, before)
+      await qr.waitFor({ state: 'hidden' })
+      await p.getByLabel('Название').waitFor({ state: 'hidden' })
+      const renewed = await invite()
       assert.notEqual(await qr.innerHTML(), before)
-      await p.goto(links[0])
+      await p.goto(renewed)
       await alert.waitFor({ state: 'hidden' })
       assert.equal(new URL(p.url()).hash, '')
       assert.equal(await p.getByLabel('Название').inputValue(), name)
-      assert.deepEqual(writes, [401])
+      assert.deepEqual(writes, blocked ? [] : [401])
       const count = async () =>
         (await execute(db, day, 'personal')).items.filter((i) => i.title === name).length
       assert.equal(await count(), 0)
       await tap(p, 'Создать привычку')
       const created = p.getByRole('checkbox', { name })
       await created.waitFor()
-      assert.deepEqual(writes, [401, 200])
+      assert.deepEqual(writes, blocked ? [200] : [401, 200])
       assert.equal(await count(), 1)
       if (!blocked) {
         assert.equal(await p.evaluate(() => localStorage.getItem('key')), null)
         await p.reload()
         await created.waitFor()
+        await tap(p, 'Мой профиль')
+        const offline = origin + '/api/logout'
+        await p.route(offline, (route) => route.abort(), { times: 1 })
+        await tap(p, 'Выйти')
+        await p.getByRole('alert').filter({ hasText: 'Нет связи' }).waitFor()
+        assert.equal(
+          await p.evaluate(() => JSON.parse(sessionStorage.getItem('session') || 'null')),
+          null,
+        )
+        assert.equal(await created.count(), 0)
+        await tap(p, 'Повторить')
+        await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
+        await p.goto(renewed)
+        await p.getByRole('alert').waitFor()
+        assert.equal(await created.count(), 0)
+        await p.goto(await invite('new', 'Саша'))
+        await p.getByText('Пока нет дел').waitFor()
+        const account = await laptop.getByLabel('Для кого').inputValue()
+        await tap(p, 'Мой профиль')
+        await p
+          .locator('.account-id')
+          .filter({ hasText: account.slice(-8) })
+          .waitFor()
+        await snap(p, 'invited-profile-375')
+        assert.equal(await p.getByRole('button', { name: 'Вернуться в демо' }).count(), 0)
+        assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), 'Саша')
+        await p.getByLabel('Имя', { exact: true }).fill('Александра')
+        await tap(p, 'Сохранить')
+        await tap(p, 'Добавить')
+        await p.getByLabel('Название').fill('Личное дело Саши')
+        await tap(p, 'Создать привычку')
+        const personal = p.getByRole('checkbox', { name: 'Личное дело Саши' })
+        await personal.tap()
+        await p.getByRole('checkbox', { name: 'Личное дело Саши', checked: true }).waitFor()
+        await tap(p, 'Добавить')
+        await p.getByLabel('Название').fill('Незавершённое дело')
+        await p.goto(await invite('new', 'Иван'))
+        await p.getByText('Пока нет дел').waitFor()
+        assert.equal(await p.getByRole('dialog').count(), 0)
+        assert.equal(await personal.count(), 0)
+        await tap(p, 'Мой профиль')
+        await tap(p, 'Выйти')
+        await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
+        await snap(p, 'logged-out-375')
+        await p.reload()
+        await p.getByRole('heading', { name: 'Вход по QR-коду' }).waitFor()
+        await p.goto(await invite(account))
+        await p.getByRole('checkbox', { name: 'Личное дело Саши', checked: true }).waitFor()
+        await tap(p, 'Мой профиль')
+        assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), 'Александра')
+        await tap(p, 'Выйти')
+        await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
       } else {
         await p.reload()
         await p.getByRole('heading', { name: /QR-код/ }).waitFor()
         await p.goto('about:blank')
-        await p.goto(links[0])
+        await p.goto(await invite())
         await tap(p, 'Демо')
         assert.equal(new URL(p.url()).hash, '')
         await tap(p, 'Открыть личный план')
@@ -249,7 +313,7 @@ export async function checkProfiles(browser: Browser, snap: (p: Page, name: stri
     }
     assert.deepEqual(errors, [])
     console.log(
-      'OK: independent tabs, concurrent marks and undo, database reopen, QR renewal with and without browser storage',
+      'OK: independent tabs, concurrent marks and undo, database reopen, one-time QR, isolated users, logout, QR renewal with and without browser storage',
     )
   } finally {
     await rm(dir, { recursive: true, force: true })

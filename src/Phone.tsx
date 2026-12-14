@@ -1,0 +1,328 @@
+import { Activity, useEffect, useRef, useState, type ReactNode } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
+import { QrCode, UserPlus } from 'lucide-react'
+import type { Invitation, Profile, Session } from '../shared/model.js'
+import { shortId, readPhoneLink, storedSession, storeSession, watchForeground } from './session.js'
+
+type Directory = { profiles: Profile[]; available: boolean; active: string[] }
+
+class OfflineError extends Error {}
+
+async function call<T>(path: string, body?: object, token?: string): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+  try {
+    const headers: Record<string, string> = {}
+    if (body) headers['Content-Type'] = 'application/json'
+    if (token) headers.authorization = 'Bearer ' + token
+    const response = await fetch('/api/' + path, {
+      signal: controller.signal,
+      method: body ? 'POST' : 'GET',
+      headers,
+      body: JSON.stringify(body),
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error || 'Попробуйте ещё раз.')
+    return result
+  } catch (e) {
+    if (e instanceof TypeError || e instanceof DOMException || e instanceof SyntaxError)
+      throw new OfflineError('Нет связи с Mac. Проверьте Wi-Fi и повторите попытку.')
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export function Phone() {
+  const [directory, setDirectory] = useState<Directory>()
+  const [choice, choose] = useState('personal')
+  const [name, setName] = useState('')
+  const [issue, setIssue] = useState<Invitation>()
+  const [error, setError] = useState('')
+  const [unavailable, setUnavailable] = useState('')
+  const [ended, setEnded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [reload, setReload] = useState(0)
+  useEffect(() => {
+    if (busy) return
+    let current = true
+    let version = 0
+    const load = async () => {
+      const n = ++version
+      try {
+        const data = await call<Directory>('phone')
+        if (!current || version !== n) return
+        setDirectory(data)
+        setUnavailable('')
+        if (issue && !data.active.includes(issue.id)) {
+          setEnded(true)
+          setIssue(undefined)
+        }
+      } catch (e) {
+        if (current && version === n) setUnavailable((e as Error).message)
+      }
+    }
+    load()
+    const { stop } = watchForeground(load)
+    const timer = issue
+      ? window.setTimeout(
+          () => {
+            setEnded(true)
+            setIssue(undefined)
+          },
+          Math.max(0, issue.expires - Date.now()),
+        )
+      : undefined
+    const poll = issue
+      ? window.setInterval(() => {
+          if (!document.hidden) load()
+        }, 3000)
+      : undefined
+    return () => {
+      current = false
+      stop()
+      clearTimeout(timer)
+      clearInterval(poll)
+    }
+  }, [busy, issue, reload])
+
+  async function generate() {
+    setBusy(true)
+    setEnded(false)
+    setIssue(undefined)
+    setError('')
+    try {
+      const next = await call<Invitation>('invites', choice === 'new' ? { name } : { owner: choice })
+      setIssue(next)
+      choose(next.profile.id)
+      setName('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const creating = choice === 'new'
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!busy) generate()
+      }}
+    >
+      {(error || unavailable) && <p role="alert">{error || unavailable}</p>}
+      {!directory ? (
+        unavailable ? (
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => {
+              setUnavailable('')
+              setReload((v) => v + 1)
+            }}
+          >
+            Повторить
+          </button>
+        ) : (
+          <p>Получаем профили…</p>
+        )
+      ) : !directory.available ? (
+        <p role="alert">Подключите Mac к Wi-Fi и перезапустите сервер.</p>
+      ) : (
+        <>
+          <label>
+            Для кого
+            <select
+              value={choice}
+              disabled={busy}
+              onChange={(e) => {
+                setEnded(false)
+                setIssue(undefined)
+                setError('')
+                choose(e.target.value)
+              }}
+            >
+              <option value="personal">Мой телефон</option>
+              <option value="new">Новый пользователь</option>
+              {directory.profiles.map((p) => (
+                <option value={p.id} key={p.id}>
+                  {p.name} · {shortId(p.id)}
+                </option>
+              ))}
+              {issue && choice !== 'personal' && !directory.profiles.some((p) => p.id === choice) && (
+                <option value={choice}>
+                  {issue.profile.name} · {shortId(choice)}
+                </option>
+              )}
+            </select>
+          </label>
+          {creating && (
+            <label>
+              Имя пользователя
+              <input
+                autoComplete="off"
+                maxLength={32}
+                required
+                disabled={busy}
+                placeholder="Например, Лена"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+          )}
+          <p>
+            {choice === 'personal'
+              ? 'Код откроет ваш личный план и демо. Для другого человека выберите «Новый пользователь».'
+              : creating
+                ? 'У нового пользователя будет свой пустой план. Для повторного входа выберите его имя в списке.'
+                : 'Код откроет дела и прогресс выбранного пользователя. Показывайте его только владельцу профиля.'}
+          </p>
+          {ended && (
+            <p className="code-ended" role="status">
+              Код больше не действует. Если вход не удался, получите новый код.
+            </p>
+          )}
+          {issue && (
+            <>
+              {issue.links.map((link) => (
+                <div className="qr" key={link}>
+                  <QRCodeSVG value={link} size={218} level="M" marginSize={4} />
+                  {issue.links.length > 1 && <small>{new URL(link).hostname}</small>}
+                </div>
+              ))}
+              <p role="status">
+                Подключите телефон к тому же Wi-Fi и наведите камеру на код. Он действует один раз до{' '}
+                {new Date(issue.expires).toLocaleTimeString('ru-RU', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                .
+              </p>
+            </>
+          )}
+          <button
+            className={issue ? 'secondary' : 'primary'}
+            disabled={busy || (creating && !name.trim())}
+          >
+            {creating ? <UserPlus size={19} /> : <QrCode size={19} />}
+            {busy
+              ? 'Готовим код…'
+              : creating
+                ? 'Создать приглашение'
+                : issue
+                  ? 'Обновить QR-код'
+                  : 'Получить QR-код'}
+          </button>
+          {!issue && (
+            <small>Код действует 10 минут. Новый код заменит предыдущий для этого профиля.</small>
+          )}
+        </>
+      )}
+    </form>
+  )
+}
+
+const firstLink = readPhoneLink()
+type LoginProps = { children: (session: Session, expired: () => void, logout: () => void) => ReactNode }
+export function PhoneLogin({ children }: LoginProps) {
+  const [session, setSession] = useState(storedSession)
+  const [locked, lock] = useState(firstLink !== undefined)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState('')
+  const [retry, setRetry] = useState<'logout' | 'login'>()
+  const current = useRef(session)
+  const code = useRef(firstLink)
+  const sequence = useRef(0)
+  function change(next?: Session) {
+    current.current = next
+    storeSession(next)
+    setSession(next)
+  }
+  async function authenticate(action: 'login' | 'logout') {
+    const n = ++sequence.current
+    lock(true)
+    if (action === 'logout') {
+      // Clear the tab before waiting for the server. Keep just the token in memory for retries.
+      storeSession()
+      setSession(undefined)
+    }
+    setMessage('')
+    setRetry(undefined)
+    setBusy(action === 'login' ? 'Входим…' : 'Завершаем сеанс…')
+    try {
+      const next = await call<Session>(
+        action,
+        action === 'login' ? { token: code.current } : {},
+        current.current?.token,
+      )
+      if (n !== sequence.current) return
+      code.current = undefined
+      if (action === 'login') {
+        change(next)
+        lock(false)
+      } else {
+        change()
+        setMessage('Вы вышли из профиля. Дела и прогресс сохранены.')
+      }
+    } catch (e) {
+      if (n !== sequence.current) return
+      setMessage((e as Error).message)
+      if (action === 'logout' || e instanceof OfflineError) setRetry(action)
+    } finally {
+      if (n === sequence.current) setBusy('')
+    }
+  }
+  useEffect(() => {
+    function scan() {
+      const link = readPhoneLink()
+      if (link === undefined) return
+      code.current = link
+      authenticate('login')
+    }
+    if (firstLink !== undefined) authenticate('login')
+    window.addEventListener('hashchange', scan)
+    return () => window.removeEventListener('hashchange', scan)
+  }, [])
+  function expired() {
+    if (current.current !== session) return
+    storeSession()
+    lock(true)
+    setMessage('Сеанс завершён. Для входа нужен новый код.')
+  }
+  useEffect(() => {
+    if (!session || locked) return
+    const timer = setTimeout(expired, Math.max(0, session.expires - Date.now()))
+    return () => clearTimeout(timer)
+  }, [session, locked])
+  return (
+    <>
+      {session && (
+        <Activity mode={locked ? 'hidden' : 'visible'}>
+          {children(session, expired, () => authenticate('logout'))}
+        </Activity>
+      )}
+      {(!session || locked) && (
+        <div className="loading sign-in">
+          <img src="/mark.svg" width={60} alt="Дисциплина" />
+          <h1>{busy || 'Вход по QR-коду'}</h1>
+          {message && <p role={retry || code.current !== undefined ? 'alert' : 'status'}>{message}</p>}
+          {retry ? (
+            <button className="primary" onClick={() => authenticate(retry)}>
+              Повторить
+            </button>
+          ) : (
+            !busy && (
+              <>
+                <p>На Mac нажмите «Открыть на телефоне», выберите профиль и получите QR-код.</p>
+                <p className="muted">
+                  Подключитесь к той же сети Wi-Fi и наведите камеру телефона на код.
+                </p>
+              </>
+            )
+          )}
+        </div>
+      )}
+    </>
+  )
+}
