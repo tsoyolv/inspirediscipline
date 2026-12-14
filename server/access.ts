@@ -4,7 +4,7 @@ import type { Account, Invitation, Profile, Session, Space } from '../shared/mod
 import type { Database, Query } from './db.js'
 import { Invalid } from './service.js'
 
-const invitation = z.union([
+const invitationRequest = z.union([
   z.strictObject({ name: z.string().trim().min(1).max(32), creationId: z.uuid().optional() }),
   z.strictObject({ owner: z.union([z.literal('personal'), z.string().regex(/^user-[0-9a-f-]{36}$/)]) }),
 ])
@@ -26,7 +26,7 @@ export function directory(db: Database) {
 }
 
 export async function issue(db: Database, links: string[], input: unknown): Promise<Invitation> {
-  const request = invitation.safeParse(input)
+  const request = invitationRequest.safeParse(input)
   if (!request.success) throw new Invalid('Выберите профиль или введите имя')
   if (!links.length) throw new Invalid('Подключите Mac к Wi-Fi и перезапустите сервер.')
   const data = request.data
@@ -64,24 +64,46 @@ export function revoke(q: Query, header?: string) {
 }
 
 export async function login(db: Database, input: unknown, previous?: string): Promise<Session> {
-  const provided = z.object({ token: z.string().regex(/^[\w-]{43}$/) }).safeParse(input)
+  const provided = z
+    .object({
+      token: z.string().regex(/^[\w-]{43}$/),
+      attempt: z
+        .string()
+        .regex(/^[a-f0-9]{32}$/)
+        .optional(),
+    })
+    .safeParse(input)
   const invalid = 'Срок действия кода истёк или код уже использован.'
   if (!provided.success) throw new AccessDenied(invalid)
+  // The random attempt belongs to this tab. The QR alone can never recover a login.
+  const { token: invitation, attempt } = provided.data
+  const recovery = attempt ? digest(invitation + ':' + attempt) : null
   return db.transaction(async (q) => {
     const now = Date.now()
+    const token = secret()
     const [ticket] = await q<{ owner: Account }>(
       'DELETE FROM yd_invites WHERE digest=$1 AND expires>$2 RETURNING owner',
-      [digest(provided.data.token), now],
+      [digest(invitation), now],
     )
-    if (!ticket) throw new AccessDenied(invalid)
+    if (!ticket) {
+      if (!recovery) throw new AccessDenied(invalid)
+      // Rotate the undelivered bearer in place. Do not extend either deadline.
+      const [pending] = await q<{ owner: Account; expires: string | number }>(
+        `UPDATE yd_sessions SET digest=$1
+         WHERE recovery_digest=$2 AND recovery_until>$3 AND expires>$3
+         RETURNING owner,expires`,
+        [digest(token), recovery, now],
+      )
+      if (!pending) throw new AccessDenied(invalid)
+      return { owner: pending.owner, token, expires: Number(pending.expires) }
+    }
     if (previous) await revoke(q, previous)
-    const token = secret()
     const expires = now + 7 * 86400_000
-    await q('INSERT INTO yd_sessions (digest,owner,expires) VALUES ($1,$2,$3)', [
-      digest(token),
-      ticket.owner,
-      expires,
-    ])
+    await q(
+      `INSERT INTO yd_sessions (digest,owner,expires,recovery_digest,recovery_until)
+      VALUES ($1,$2,$3,$4,$5)`,
+      [digest(token), ticket.owner, expires, recovery, recovery ? now + 120_000 : null],
+    )
     return { owner: ticket.owner, token, expires }
   })
 }
@@ -89,16 +111,20 @@ export async function login(db: Database, input: unknown, previous?: string): Pr
 export function authorize(header: string | undefined, requested: string | null) {
   return async (q: Query): Promise<Space> => {
     const token = bearer(header)
+    const expired = 'Сеанс завершён. Откройте новый QR-код на Mac.'
+    if (!token) throw new AccessDenied(expired)
+    const key = digest(token)
     // Keep the session locked through the plan transaction, including any queued write.
-    const [session] = token
-      ? await q<{ owner: Account }>(
-          'SELECT owner FROM yd_sessions WHERE digest=$1 AND expires>$2 FOR SHARE',
-          [digest(token), Date.now()],
-        )
-      : []
-    if (!session) throw new AccessDenied('Сеанс завершён. Откройте новый QR-код на Mac.')
-    if (session.owner === 'personal' && requested === 'demo') return 'demo'
-    if (requested !== session.owner) throw new Invalid('Этот план недоступен')
-    return session.owner
+    const [session] = await q<{ owner: Account; recovery_digest: string | null }>(
+      'SELECT owner,recovery_digest FROM yd_sessions WHERE digest=$1 AND expires>$2 FOR UPDATE',
+      [key, Date.now()],
+    )
+    if (!session) throw new AccessDenied(expired)
+    const demo = session.owner === 'personal' && requested === 'demo'
+    if (!demo && requested !== session.owner) throw new Invalid('Этот план недоступен')
+    // The first successful plan transaction confirms delivery of the login response.
+    if (session.recovery_digest)
+      await q('UPDATE yd_sessions SET recovery_digest=NULL,recovery_until=NULL WHERE digest=$1', [key])
+    return demo ? 'demo' : session.owner
   }
 }

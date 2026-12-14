@@ -49,6 +49,42 @@ test('Приглашение одноразовое на всех адресах
   }
 })
 
+test('После потери ответа вход может завершить только та же попытка до первого чтения плана', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const ticket = await issue(db, links, { name: 'Оля' })
+    const input = { ...code(ticket), attempt: 'a'.repeat(32) }
+    const lost = await login(db, input)
+    await assert.rejects(login(db, code(ticket)), AccessDenied)
+    await assert.rejects(login(db, { ...input, attempt: 'b'.repeat(32) }), AccessDenied)
+    const again = await login(db, input)
+    const received = await login(db, input)
+    assert.equal(received.owner, ticket.profile.id)
+    assert.equal(received.expires, lost.expires)
+    const records = await db.transaction((q) => q('SELECT * FROM yd_sessions'))
+    assert.equal(records.length, 1)
+    for (const secret of [input.token, input.attempt, received.token])
+      assert.equal(JSON.stringify(records).includes(secret), false)
+    for (const old of [lost, again])
+      await assert.rejects(execute(db, today, authorize(auth(old), old.owner)), AccessDenied)
+    const read = authorize(auth(received), received.owner)
+    assert.equal((await execute(db, today, read)).name, 'Оля')
+    await assert.rejects(login(db, input), AccessDenied)
+    assert.equal((await execute(db, today, read)).name, 'Оля')
+    const later = { ...code(await issue(db, links, { owner: 'personal' })), attempt: 'c'.repeat(32) }
+    await login(db, later)
+    await db.transaction((q) => q('UPDATE yd_sessions SET recovery_until=0'))
+    await assert.rejects(login(db, later), AccessDenied)
+    const revoked = { ...code(await issue(db, links, { owner: 'personal' })), attempt: 'd'.repeat(32) }
+    const ending = await login(db, revoked)
+    await db.transaction((q) => revoke(q, auth(ending)))
+    await assert.rejects(login(db, revoked), AccessDenied)
+  } finally {
+    await db.close()
+  }
+})
+
 test('Повтор выдачи приглашения после потери ответа заменяет только код', async () => {
   const db = await connect('memory://')
   try {

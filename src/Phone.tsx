@@ -2,6 +2,7 @@ import { Activity, useEffect, useRef, useState, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { QrCode, UserPlus } from 'lucide-react'
 import type { Invitation, Profile, Session } from '../shared/model.js'
+import { requestId } from './api.js'
 import { shortId, readPhoneLink, storedSession, storeSession, watchForeground } from './session.js'
 
 type Directory = { profiles: Profile[]; available: boolean; active: string[] }
@@ -231,16 +232,15 @@ export function Phone() {
   )
 }
 
-const firstLink = readPhoneLink()
 type LoginProps = { children: (session: Session, expired: () => void, logout: () => void) => ReactNode }
 export function PhoneLogin({ children }: LoginProps) {
   const [session, setSession] = useState(storedSession)
-  const [locked, lock] = useState(firstLink !== undefined)
+  const [locked, lock] = useState(!!location.hash)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
   const [retry, setRetry] = useState<'logout' | 'login'>()
   const current = useRef(session)
-  const code = useRef(firstLink)
+  const pending = useRef<{ token: string; attempt: string } | undefined>(undefined)
   const sequence = useRef(0)
   function change(next?: Session) {
     current.current = next
@@ -250,9 +250,9 @@ export function PhoneLogin({ children }: LoginProps) {
   async function authenticate(action: 'login' | 'logout') {
     const n = ++sequence.current
     lock(true)
+    // A reload during a failed account switch must not reopen the previous plan.
+    storeSession()
     if (action === 'logout') {
-      // Clear the tab before waiting for the server. Keep just the token in memory for retries.
-      storeSession()
       setSession(undefined)
     }
     setMessage('')
@@ -261,11 +261,11 @@ export function PhoneLogin({ children }: LoginProps) {
     try {
       const next = await call<Session>(
         action,
-        action === 'login' ? { token: code.current } : {},
+        action === 'login' ? pending.current : {},
         current.current?.token,
       )
       if (n !== sequence.current) return
-      code.current = undefined
+      pending.current = undefined
       if (action === 'login') {
         change(next)
         lock(false)
@@ -275,7 +275,11 @@ export function PhoneLogin({ children }: LoginProps) {
       }
     } catch (e) {
       if (n !== sequence.current) return
-      setMessage((e as Error).message)
+      setMessage(
+        action === 'login' && e instanceof OfflineError
+          ? 'Нет связи с Mac. Проверьте Wi-Fi.'
+          : (e as Error).message,
+      )
       if (action === 'logout' || e instanceof OfflineError) setRetry(action)
     } finally {
       if (n === sequence.current) setBusy('')
@@ -285,10 +289,11 @@ export function PhoneLogin({ children }: LoginProps) {
     function scan() {
       const link = readPhoneLink()
       if (link === undefined) return
-      code.current = link
+      // Reuse the proof only for an interrupted exchange of this exact code in this tab.
+      if (pending.current?.token !== link) pending.current = { token: link, attempt: requestId() }
       authenticate('login')
     }
-    if (firstLink !== undefined) authenticate('login')
+    scan()
     window.addEventListener('hashchange', scan)
     return () => window.removeEventListener('hashchange', scan)
   }, [])
@@ -314,15 +319,24 @@ export function PhoneLogin({ children }: LoginProps) {
         <div className="loading sign-in">
           <img src="/mark.svg" width={60} alt="Дисциплина" />
           <h1>{busy || 'Вход по QR-коду'}</h1>
-          {message && <p role={retry || code.current !== undefined ? 'alert' : 'status'}>{message}</p>}
+          {message && <p role={retry || pending.current ? 'alert' : 'status'}>{message}</p>}
           {retry ? (
-            <button className="primary" onClick={() => authenticate(retry)}>
-              Повторить
-            </button>
+            <>
+              {retry === 'login' && (
+                <p>
+                  Нажмите «Повторить» в этой вкладке в течение двух минут. Обновлять страницу не нужно.
+                </p>
+              )}
+              <button className="primary" onClick={() => authenticate(retry)}>
+                Повторить
+              </button>
+            </>
           ) : (
             !busy && (
               <>
-                <p>На Mac нажмите «Открыть на телефоне», выберите профиль и получите QR-код.</p>
+                <p>
+                  На Mac нажмите «Открыть на телефоне», выберите свой профиль и получите новый QR-код.
+                </p>
                 <p className="muted">
                   Подключитесь к той же сети Wi-Fi и наведите камеру телефона на код.
                 </p>

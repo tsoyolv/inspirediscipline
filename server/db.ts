@@ -125,6 +125,8 @@ export async function initialize(db: Database, today: string) {
     await q(`CREATE TABLE IF NOT EXISTS yd_sessions (
       digest text PRIMARY KEY, owner text NOT NULL REFERENCES yd_profiles, expires bigint NOT NULL
     )`)
+    await q('ALTER TABLE yd_sessions ADD COLUMN IF NOT EXISTS recovery_digest text')
+    await q('ALTER TABLE yd_sessions ADD COLUMN IF NOT EXISTS recovery_until bigint')
     await q(`CREATE TABLE IF NOT EXISTS yd_requests (
       owner text NOT NULL REFERENCES yd_profiles, id text NOT NULL, digest text NOT NULL,
       PRIMARY KEY (owner, id)

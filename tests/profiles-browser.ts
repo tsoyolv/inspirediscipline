@@ -61,10 +61,17 @@ async function phoneSessions(
       }
       // Route the emulated phone origin to a separate, key-protected loopback listener.
       const writes: number[] = []
+      let interrupted: 'before' | 'after' | undefined
       await p.route(origin + '/**', async (route) => {
         const request = route.request()
         const target = request.url().replace(origin, url)
+        const login = target.endsWith('/api/login')
+        if (login && interrupted === 'before') return route.abort('failed')
         let response = await route.fetch({ url: target })
+        if (login && interrupted === 'after') {
+          assert.equal(response.status(), 200)
+          return route.abort('failed')
+        }
         // WebKit's route.fulfill rejects 304. Only this emulated origin needs a full reply.
         if (response.status() === 304)
           response = await route.fetch({
@@ -80,7 +87,34 @@ async function phoneSessions(
       assert.equal(await p.getByRole('button', { name: 'Повторить' }).count(), 0)
       assert.equal(new URL(p.url()).hash, '')
       await snap(p, 'expired-link-' + width)
+      const failed = p.getByRole('alert').filter({ hasText: 'Нет связи' })
+      interrupted = 'before'
       await p.goto(firstLink)
+      await failed.waitFor()
+      assert.equal(new URL(p.url()).hash, '')
+      assert.equal((await directory(db)).active.length, 1)
+      interrupted = 'after'
+      const lost = p.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/login'))
+      await tap(p, 'Повторить')
+      await lost
+      await failed.waitFor()
+      assert.equal((await directory(db)).active.length, 0)
+      await p.getByText(/в этой вкладке в течение двух минут/).waitFor()
+      if (blocked)
+        await p.evaluate(() => {
+          document.documentElement.style.fontSize = '200%'
+        })
+      const retry = p.getByRole('button', { name: 'Повторить', exact: true })
+      assert.ok(await retry.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight))
+      await snap(p, 'interrupted-login-' + width)
+      if (blocked)
+        await p.evaluate(() => {
+          document.documentElement.style.fontSize = ''
+        })
+      interrupted = undefined
+      // The first browser still holds the original attempt, even if storage is blocked.
+      if (blocked) await p.goto(firstLink)
+      else await tap(p, 'Повторить')
       await tap(p, 'Демо')
       assert.equal(new URL(p.url()).hash, '')
       await tap(p, 'Открыть личный план')
@@ -182,7 +216,18 @@ async function phoneSessions(
         await p.getByRole('checkbox', { name: 'Личное дело Саши', checked: true }).waitFor()
         await tap(p, 'Добавить')
         await p.getByLabel('Название').fill('Незавершённое дело')
-        await p.goto(await invite('new', 'Иван'))
+        const other = await invite('new', 'Иван')
+        interrupted = 'after'
+        await p.goto(other)
+        await failed.waitFor()
+        assert.equal(await personal.isVisible(), false)
+        assert.equal(await p.getByRole('dialog').count(), 0)
+        assert.equal(
+          await p.evaluate(() => JSON.parse(sessionStorage.getItem('session') || 'null')),
+          null,
+        )
+        interrupted = undefined
+        await tap(p, 'Повторить')
         await p.getByText('Пока нет дел').waitFor()
         assert.equal(await p.getByRole('dialog').count(), 0)
         assert.equal(await personal.count(), 0)
@@ -196,8 +241,12 @@ async function phoneSessions(
         await p.getByRole('checkbox', { name: 'Личное дело Саши', checked: true }).waitFor()
         await tap(p, 'Мой профиль')
         assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), 'Александра')
-        await tap(p, 'Выйти')
-        await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
+        // Opening an already consumed link must not restore the former plan on reload.
+        await p.goto(other)
+        await p.getByRole('alert').filter({ hasText: 'уже использован' }).waitFor()
+        await p.reload()
+        await p.getByRole('heading', { name: /QR-код/ }).waitFor()
+        assert.equal(await personal.count(), 0)
       } else {
         await p.reload()
         await p.getByRole('heading', { name: /QR-код/ }).waitFor()
