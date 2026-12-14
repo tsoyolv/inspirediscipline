@@ -73,6 +73,7 @@ export async function checkText(
       await tap('Новый челлендж')
       await p.getByLabel('Название').fill(title)
       await p.getByLabel('Условия').fill(description)
+      await p.getByLabel('Сколько раз').fill('1')
       await checkWidths(p)
       await tap('Сохранить черновик')
       const card = p.locator('article').filter({ hasText: title })
@@ -101,6 +102,20 @@ export async function checkText(
       await tap('Прогресс')
       await p.locator('.stats').getByText(title).waitFor()
       await checkWidths(p)
+      await tap('Челленджи')
+      const result = p.locator('.challenges button.card').filter({ hasText: title })
+      for (const complete of [false, true, false]) {
+        await result.press('Enter')
+        await tap(complete ? 'Выполнить' : 'Снять отметку')
+        await p.getByRole('dialog').waitFor({ state: 'hidden' })
+        const label = result.getByText(complete ? 'Посмотреть результат' : 'Открыть')
+        const bounds = (await label.boundingBox())!
+        assert.ok(
+          bounds.y >= 0 && bounds.y + bounds.height <= (await p.getByRole('status').boundingBox())!.y,
+        )
+        await checkWidths(p)
+      }
+      await snap(p, 'large-text-result-undo-' + width)
       await tap('Сегодня')
       await tap('Мой профиль')
       assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), name)

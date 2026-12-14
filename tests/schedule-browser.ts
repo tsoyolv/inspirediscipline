@@ -190,6 +190,15 @@ export async function checkSchedule(browser: Browser, snap: (p: Page, name: stri
     await act({ type: 'publish', id: draft.id, version: draft.version })
     await act({ type: 'join', challenge: draft.id })
 
+    // The result should open on the last credited day, even after midnight.
+    const plan = { ...draft.plan, kind: 'habit', days: daily, title: 'Прогулка у моря' }
+    const habit = (await act({ type: 'draft', spec: { plan, description: '', target: 1 } }))
+      .challenges[0]
+    await act({ type: 'publish', id: habit.id, version: habit.version })
+    const joined = await act({ type: 'join', challenge: habit.id })
+    const id = joined.items.find((i) => i.challenge === habit.id)!.id
+    await act({ type: 'mark', id, date: day, done: true })
+
     for (const width of [430, 375]) {
       day = '2026-12-13'
       const p = await browser.newPage({
@@ -227,6 +236,15 @@ export async function checkSchedule(browser: Browser, snap: (p: Page, name: stri
         assert.equal(await p.getByLabel('Выбрать дату').inputValue(), '2026-12-12')
         await p.locator('nav').getByRole('button', { name: 'Сегодня' }).tap()
         await p.locator('.calendar').filter({ hasText: '14 декабря' }).waitFor()
+        await tap('Челленджи')
+        const result = p.locator('#result-' + id)
+        await result.tap()
+        await p.getByRole('dialog').getByText('По 13 декабря').waitFor()
+        await tap('Снять отметку · 13 декабря')
+        await result.getByText('Выполнено 0 из 1').waitFor()
+        assert.ok(await result.evaluate((el) => el === document.activeElement))
+        const current = await execute(db, day, 'demo')
+        assert.equal(current.items.find((i) => i.id === id)!.log.length, 0)
         await p.close()
         continue
       }

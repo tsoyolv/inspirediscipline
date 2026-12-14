@@ -5,7 +5,7 @@ import type { Browser, Locator, Page } from 'playwright-core'
 import { connect, initialize, insert, type Database } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
-import { daily } from '../shared/model.js'
+import { daily, summary } from '../shared/model.js'
 
 const day = '2026-12-13'
 const longTitle = 'Прогулка'.repeat(12)
@@ -154,6 +154,7 @@ async function checkDrafts(
       if (width === 375) await edit.tap()
       else await edit.press('Enter')
       await p.getByLabel('Условия').fill(description)
+      await p.getByLabel('Сколько раз').fill('1')
       await button('Сохранить черновик').press('Enter')
       await p.getByRole('dialog').waitFor({ state: 'hidden' })
       await visible(edit)
@@ -178,12 +179,38 @@ async function checkDrafts(
       assert.equal(await row.evaluate((el) => el.parentElement!.id), 'item-' + joined[0].id)
       await p.keyboard.press('Enter')
       await p.getByRole('dialog').getByText(description).waitFor()
+      await button('Закрыть').tap()
+      await button('Челленджи').tap()
+      const result = p.locator('#result-' + joined[0].id)
+      const before = summary((await act()).items)
+      for (const complete of [true, false]) {
+        if (width === 375) await result.tap()
+        else if (complete) await result.press('Enter')
+        else await p.keyboard.press('Enter')
+        await p.getByRole('dialog').getByText(description).waitFor()
+        const action = button(complete ? 'Выполнить' : 'Снять отметку')
+        if (width === 375) await action.tap()
+        else await action.press('Enter')
+        await p.getByRole('dialog').waitFor({ state: 'hidden' })
+        await focused(result, 59, await bottom())
+        const section = complete ? 'Завершённые' : 'Мои челленджи'
+        await p
+          .locator('.challenges section')
+          .filter({ has: result })
+          .getByRole('heading', { name: section })
+          .waitFor()
+        await result.getByText(complete ? 'Выполнено 1 из 1' : 'Выполнено 0 из 1').waitFor()
+        const after = summary((await act()).items)
+        assert.equal(after.total, before.total + (complete ? plan.points : 0))
+        assert.equal(after.count, before.count + Number(complete))
+        await snap(p, (complete ? 'result-complete-' : 'result-undo-') + width)
+      }
       assert.deepEqual(errors, [])
     } finally {
       await p.close()
     }
   }
-  console.log('OK: editing and publishing among identical titles, focus, joining by challenge ID')
+  console.log('OK: matching challenge IDs through editing, publishing, joining, completion and undo')
 }
 
 async function checkAdditions(

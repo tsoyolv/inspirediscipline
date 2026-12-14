@@ -83,7 +83,7 @@ export function Challenges({
         <h2>{title}</h2>
         <div className="cards">
           {items.map((i) => (
-            <button className="card stack left" key={i.id} onClick={() => open(i)}>
+            <button id={'result-' + i.id} className="card stack left" key={i.id} onClick={() => open(i)}>
               <div className="split">
                 <Icon name={i.icon} />
                 <Points value={i.points} />

@@ -848,10 +848,13 @@ nav button.fab {
   width: 53px;
   height: 53px;
 }
+/* Leave room for the confirmation below the last item or completed challenge. */
+.library,
+.challenges {
+  margin-bottom: calc(20px + 1.5rem);
+}
 .library {
   padding: 14px 15px 3px;
-  /* The last item must clear the save confirmation above the fixed navigation. */
-  margin-bottom: calc(20px + 1.5rem);
   container-type: inline-size;
 }
 .library .tabs {
@@ -879,7 +882,7 @@ nav button.fab {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.challenges article[data-highlighted] {
+.challenges .card[data-highlighted] {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--mint);
 }

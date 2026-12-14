@@ -14,6 +14,7 @@ import {
 import {
   done,
   EditConflict,
+  finished,
   istanbulDate,
   maxDate,
   minDate,
@@ -92,7 +93,12 @@ function App() {
   const sequence = useRef(0)
 
   function notify(message: string, marks?: Mark[]) {
-    setToast({ message, marks })
+    // Completing a challenge replaces its button in a different section.
+    const highlight: Highlight | undefined =
+      page === 'challenges' && modal?.type === 'detail'
+        ? { kind: 'result', id: modal.id, focus: true }
+        : undefined
+    setToast({ message, marks, highlight })
   }
   function updateQueue(writes: Write[]) {
     queue.current = writes
@@ -375,12 +381,12 @@ function App() {
   const actions = {
     state,
     busy,
-    open: (i: Item) =>
-      setModal({
-        type: 'detail',
-        id: i.id,
-        date: i.kind === 'task' ? i.date : page === 'day' ? date : state.today,
-      }),
+    open: (i: Item) => {
+      let selectedDay = page === 'day' ? date : state.today
+      if (i.kind === 'task') selectedDay = i.date
+      else if (page === 'challenges' && finished(i)) selectedDay = i.log.at(-1)!.date
+      setModal({ type: 'detail', id: i.id, date: selectedDay })
+    },
     mark: (i: Item, d: string) => act({ type: 'mark', id: i.id, date: d, done: !done(i, d) }),
     add: (kind: Item['kind']) => setModal({ type: 'editor', kind }),
   }

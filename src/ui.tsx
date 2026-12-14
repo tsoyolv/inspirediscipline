@@ -260,9 +260,13 @@ function keepInView(row: HTMLElement, alignTall: 'start' | 'end' = 'start') {
   const bounds = row.getBoundingClientRect()
   const style = getComputedStyle(document.documentElement)
   const top = parseFloat(style.scrollPaddingTop)
-  const bottom =
-    (document.querySelector('.toast')?.getBoundingClientRect().top ??
-      window.innerHeight - parseFloat(style.scrollPaddingBottom)) - 8
+  // When the list shrinks at the end of the page, WebKit briefly reports the
+  // fixed notice at its old position. Its height and bottom inset stay valid.
+  const notice = document.querySelector('.toast')
+  const reserved = notice
+    ? notice.getBoundingClientRect().height + parseFloat(getComputedStyle(notice).bottom)
+    : parseFloat(style.scrollPaddingBottom)
+  const bottom = window.innerHeight - reserved - 8
   if (bounds.top >= top && bounds.bottom <= bottom) return
   // Center inside the space above the notice. For taller cards keep the controls in view.
   const spare = bottom - top - bounds.height
@@ -294,14 +298,18 @@ export function rememberListFocus(id: string, action: 'archive' | 'mark') {
   }
 }
 
-export type Highlight = { kind: 'item' | 'challenge'; id: string; focus?: boolean }
+export type Highlight = { kind: 'item' | 'challenge' | 'result'; id: string; focus?: boolean }
 
 export function reveal({ kind, id, focus }: Highlight) {
   const row = document.getElementById(kind + '-' + id)
   if (!row) return
-  // First action is the title, Edit on a draft, or Join after publication.
-  if (focus) row.querySelector('button')?.focus({ preventScroll: true })
-  keepInView(row, kind === 'challenge' && focus ? 'end' : 'start')
+  // Lay out the replacement card before focusing it. WebKit can otherwise
+  // ignore focus immediately after a touch closes the native dialog.
+  keepInView(row, kind !== 'item' && focus ? 'end' : 'start')
+  if (focus) {
+    const control = row instanceof HTMLButtonElement ? row : row.querySelector('button')
+    control?.focus({ preventScroll: true })
+  }
   row.dataset.highlighted = ''
   return () => row.removeAttribute('data-highlighted')
 }
