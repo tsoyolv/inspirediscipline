@@ -110,6 +110,54 @@ async function namesakes(
   await laptop.setViewportSize({ width: 375, height: 750 })
 }
 
+async function checkRetries(
+  p: Page,
+  action: 'login' | 'logout',
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const viewport = p.viewportSize()!
+  const width = viewport.width
+  const failed = p.getByRole('alert').filter({ hasText: 'Нет связи' })
+  const button = p.getByRole('button', { name: 'Повторить', exact: true })
+  const checkButton = async () => {
+    await failed.waitFor()
+    const state = await button.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return {
+        focused: document.activeElement === el,
+        visible: box.top >= 59 && box.bottom <= innerHeight - 34,
+        reachable: document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el,
+        errorVisible: document.querySelector('[role=alert]')!.getBoundingClientRect().top >= 59,
+      }
+    })
+    assert.deepEqual(state, { focused: true, visible: true, reachable: true, errorVisible: true })
+  }
+  await failed.waitFor()
+  await p.setViewportSize({ width, height: width === 375 ? 667 : 932 })
+  await p.evaluate(() => document.fonts.ready)
+  await p
+    .getByRole('heading', { name: action === 'login' ? 'Вход по QR-коду' : 'Выход из профиля' })
+    .waitFor()
+  for (const scale of [100, 200]) {
+    await p.evaluate((scale) => {
+      const style = document.documentElement.style
+      style.setProperty('--safe-top', '59px')
+      style.setProperty('--safe-bottom', '34px')
+      style.fontSize = scale + '%'
+    }, scale)
+    await checkButton()
+    // Press Enter without manually moving focus back to the new button.
+    await Promise.all([
+      p.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/' + action)),
+      p.keyboard.press('Enter'),
+    ])
+    await checkButton()
+    await snap(p, 'retry-' + action + '-' + width + '-' + scale)
+  }
+  await p.evaluate(() => document.documentElement.removeAttribute('style'))
+  await p.setViewportSize(viewport)
+}
+
 async function phoneSessions(
   laptop: Page,
   db: Database,
@@ -187,6 +235,7 @@ async function phoneSessions(
       await p.goto(firstLink)
       await failed.waitFor()
       assert.equal(new URL(p.url()).hash, '')
+      await checkRetries(p, 'login', snap)
       assert.equal((await directory(db)).active.length, 1)
       interrupted = 'after'
       const lost = p.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/login'))
@@ -195,21 +244,11 @@ async function phoneSessions(
       await failed.waitFor()
       assert.equal((await directory(db)).active.length, 0)
       await p.getByText(/в этой вкладке в течение двух минут/).waitFor()
-      if (blocked)
-        await p.evaluate(() => {
-          document.documentElement.style.fontSize = '200%'
-        })
-      const retry = p.getByRole('button', { name: 'Повторить', exact: true })
-      assert.ok(await retry.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight))
       await snap(p, 'interrupted-login-' + width)
-      if (blocked)
-        await p.evaluate(() => {
-          document.documentElement.style.fontSize = ''
-        })
       interrupted = undefined
       // The first browser still holds the original attempt, even if storage is blocked.
       if (blocked) await p.goto(firstLink)
-      else await tap(p, 'Повторить')
+      else await p.keyboard.press('Enter')
       await tap(p, 'Демо')
       assert.equal(new URL(p.url()).hash, '')
       await tap(p, 'Открыть личный план')
@@ -249,22 +288,25 @@ async function phoneSessions(
       await created.waitFor()
       assert.deepEqual(writes, blocked ? [200] : [401, 200])
       assert.equal(await count(), 1)
+      const offlineLogout = async () => {
+        await tap(p, 'Мой профиль')
+        await p.route(origin + '/api/logout', (route) => route.abort(), { times: 3 })
+        await tap(p, 'Выйти')
+        await checkRetries(p, 'logout', snap)
+        if (!blocked)
+          assert.equal(
+            await p.evaluate(() => JSON.parse(sessionStorage.getItem('session') || 'null')),
+            null,
+          )
+        assert.equal(await created.count(), 0)
+        await p.keyboard.press('Enter')
+        await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
+      }
       if (!blocked) {
         assert.equal(await p.evaluate(() => localStorage.getItem('key')), null)
         await p.reload()
         await created.waitFor()
-        await tap(p, 'Мой профиль')
-        const offline = origin + '/api/logout'
-        await p.route(offline, (route) => route.abort(), { times: 1 })
-        await tap(p, 'Выйти')
-        await p.getByRole('alert').filter({ hasText: 'Нет связи' }).waitFor()
-        assert.equal(
-          await p.evaluate(() => JSON.parse(sessionStorage.getItem('session') || 'null')),
-          null,
-        )
-        assert.equal(await created.count(), 0)
-        await tap(p, 'Повторить')
-        await p.getByText('Вы вышли из профиля.', { exact: false }).waitFor()
+        await offlineLogout()
         await p.goto(renewed)
         await p.getByRole('alert').waitFor()
         assert.equal(await created.count(), 0)
@@ -352,6 +394,7 @@ async function phoneSessions(
         assert.equal(new URL(p.url()).hash, '')
         await tap(p, 'Открыть личный план')
         await created.waitFor()
+        await offlineLogout()
       }
       await p.close()
     }

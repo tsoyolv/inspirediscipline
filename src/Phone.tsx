@@ -321,11 +321,7 @@ export function PhoneLogin({ children }: LoginProps) {
       }
     } catch (e) {
       if (n !== sequence.current) return
-      setMessage(
-        action === 'login' && e instanceof OfflineError
-          ? 'Нет связи с Mac. Проверьте Wi-Fi.'
-          : (e as Error).message,
-      )
+      setMessage(e instanceof OfflineError ? 'Нет связи с Mac. Проверьте Wi-Fi.' : (e as Error).message)
       if (action === 'logout' || e instanceof OfflineError) setRetry(action)
     } finally {
       if (n === sequence.current) setBusy('')
@@ -373,16 +369,25 @@ export function PhoneLogin({ children }: LoginProps) {
       {(!session || locked) && (
         <div className="loading sign-in">
           <img src="/mark.svg" width={60} alt="Дисциплина" />
-          <h1>{busy || 'Вход по QR-коду'}</h1>
-          {message && <p role={retry || pending.current ? 'alert' : 'status'}>{message}</p>}
+          <h1>{busy || (retry === 'logout' ? 'Выход из профиля' : 'Вход по QR-коду')}</h1>
+          {message && (
+            <p id="access-message" role={retry || pending.current ? 'alert' : 'status'}>
+              {message}
+            </p>
+          )}
           {retry ? (
             <>
-              {retry === 'login' && (
-                <p>
-                  Нажмите «Повторить» в этой вкладке в течение двух минут. Обновлять страницу не нужно.
-                </p>
-              )}
-              <button className="primary" onClick={() => authenticate(retry)}>
+              <p id="access-help">
+                {retry === 'login'
+                  ? 'Повторите вход в этой вкладке в течение двух минут. Не обновляйте страницу.'
+                  : 'План скрыт. Повторите выход, чтобы завершить сеанс на Mac.'}
+              </p>
+              <button
+                autoFocus
+                aria-describedby="access-message access-help"
+                className="primary"
+                onClick={() => authenticate(retry)}
+              >
                 Повторить
               </button>
             </>

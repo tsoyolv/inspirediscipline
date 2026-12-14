@@ -1694,6 +1694,7 @@ main > .alert {
 .sign-in {
   max-width: 380px;
   margin: auto;
+  padding-block: max(34px, var(--safe-top) + 12px) max(34px, var(--safe-bottom) + 12px);
   text-wrap: balance;
 }
 .sign-in [role='status'],
@@ -1705,6 +1706,17 @@ main > .alert {
 .sign-in [role='alert'] {
   color: #902f1e;
   background: #fff0ec;
+}
+@media (max-height: 740px) {
+  .sign-in {
+    gap: 12px;
+  }
+  .sign-in img {
+    width: 44px;
+  }
+  .sign-in p {
+    line-height: 1.4;
+  }
 }
 .qr svg {
   max-width: 100%;
