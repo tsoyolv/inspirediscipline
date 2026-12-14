@@ -879,6 +879,10 @@ nav button.fab {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.challenges article[data-highlighted] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--mint);
+}
 .conditions {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

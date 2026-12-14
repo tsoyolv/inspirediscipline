@@ -459,6 +459,19 @@ test('Повтор запроса после обрыва связи не соз
   assert.equal((await send()).createdId, id)
 })
 
+test('Повтор сохранения черновика указывает на исходную карточку среди одноимённых', async () => {
+  const draft = { type: 'draft', spec: { plan, description: 'Вечером', target: 7 } }
+  const send = () => execute(db, today, 'personal', draft, 'd'.repeat(32))
+  const first = await send()
+  assert.equal(first.createdId, first.challenges[0].id)
+  const second = await act(draft)
+  assert.notEqual(second.createdId, first.createdId)
+  const retry = await send()
+  assert.ok(retry.replayed)
+  assert.equal(retry.createdId, first.createdId)
+  assert.deepEqual(retry.challenges, second.challenges)
+})
+
 test('Две формы не перезаписывают друг друга, отметки не мешают править дело', async () => {
   const { id, version } = (await act({ type: 'create', plan })).items.at(-1)!
   await act({ type: 'mark', id, date: today, done: true })

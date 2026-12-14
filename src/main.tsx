@@ -30,7 +30,15 @@ import { Dashboard, Library } from './Dashboard.js'
 import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
-import { formatDay, formatPlanDate, rememberListFocus, revealRow, Sheet, visibleRow } from './ui.js'
+import {
+  formatDay,
+  formatPlanDate,
+  rememberListFocus,
+  reveal,
+  Sheet,
+  visibleRow,
+  type Highlight,
+} from './ui.js'
 import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
@@ -48,7 +56,7 @@ const navIcons = { day: CalendarDays, items: LayoutList, challenges: Trophy, sta
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru') : undefined
 type Page = keyof typeof pages
 type Mark = Extract<Action, { type: 'mark' }>
-type Notice = { message: string; marks?: Mark[]; rowId?: string; restoreFocus?: boolean }
+type Notice = { message: string; marks?: Mark[]; highlight?: Highlight }
 type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind'] }
@@ -110,8 +118,7 @@ function App() {
       rowId
         ? {
             message: 'План на ' + formatPlanDate(next, lastDay.current),
-            rowId,
-            restoreFocus: true,
+            highlight: { kind: 'item', id: rowId, focus: true },
           }
         : undefined,
     )
@@ -189,7 +196,7 @@ function App() {
     restoreListFocus.current = undefined
   }, [state])
   useLayoutEffect(() => {
-    if (toast?.rowId) return revealRow(toast.rowId, toast.restoreFocus)
+    if (toast?.highlight) return reveal(toast.highlight)
   }, [toast])
   useEffect(() => {
     load()
@@ -302,16 +309,13 @@ function App() {
     }
   }
   function afterSave(a: Exclude<Action, Mark>, next: State, createdId?: string, replayed = false) {
-    function saved(message: string, rowId?: string) {
-      setToast({
-        message: replayed ? 'Уже сохранено' : message,
-        rowId,
-        restoreFocus: a.type === 'edit' || a.type === 'moveToToday',
-      })
+    function saved(message: string, highlight?: Highlight) {
+      setToast({ message: replayed ? 'Уже сохранено' : message, highlight })
     }
     // Only new items reset the filter. Repeated edits can move the same row each time.
-    if (createdId) setAddedId(createdId)
     if (a.type === 'create' || a.type === 'edit') {
+      if (createdId) setAddedId(createdId)
+      const id = a.type === 'edit' ? a.id : createdId
       if (page === 'day') {
         const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
         setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
@@ -322,16 +326,20 @@ function App() {
           : a.plan.kind === 'task'
             ? 'Задача создана'
             : 'Привычка создана',
-        a.type === 'edit' ? a.id : createdId,
+        id ? { kind: 'item', id, focus: a.type === 'edit' } : undefined,
       )
     }
     if (a.type === 'moveToToday') {
       setDate(next.today)
-      saved('Задача перенесена на сегодня', a.id)
+      saved('Задача перенесена на сегодня', { kind: 'item', id: a.id, focus: true })
     }
-    if (a.type === 'draft' || a.type === 'publish') {
-      navigate('challenges')
-      saved(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
+    if (a.type === 'draft') {
+      const id = a.previous?.id ?? createdId
+      if (!a.previous) navigate('challenges')
+      saved('Черновик сохранён', id ? { kind: 'challenge', id, focus: !!a.previous } : undefined)
+    }
+    if (a.type === 'publish') {
+      saved('Челлендж доступен в этом профиле', { kind: 'challenge', id: a.id, focus: true })
     }
     if (a.type === 'join') {
       navigate('day')
@@ -341,7 +349,10 @@ function App() {
         const first = firstDay(joined, next.today)
         if (first <= maxDate) setDate(first)
       }
-      saved('Челлендж добавлен в план', joined?.id)
+      saved(
+        'Челлендж добавлен в план',
+        joined ? { kind: 'item', id: joined.id, focus: true } : undefined,
+      )
     }
     if (a.type === 'rename') saved('Имя сохранено')
     if (a.type === 'archive') saved(a.archived ? 'Перенесено в архив' : 'Возвращено в план')

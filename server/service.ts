@@ -135,21 +135,22 @@ async function apply(q: Query, s: State, a: Action) {
   if (a.type === 'draft') {
     const { plan, description, target } = a.spec
     if (!a.previous) {
+      const createdId = randomUUID()
       await q('INSERT INTO yd_challenges (id,owner,plan,description,target) VALUES ($1,$2,$3,$4,$5)', [
-        randomUUID(),
+        createdId,
         s.space,
         JSON.stringify(plan),
         description,
         target,
       ])
-    } else {
-      const saved = await q(
-        `UPDATE yd_challenges SET plan=$1, description=$2, target=$3, version=version+1
-        WHERE id=$4 AND owner=$5 AND version=$6 AND NOT published RETURNING id`,
-        [JSON.stringify(plan), description, target, a.previous.id, s.space, a.previous.version],
-      )
-      if (!saved.length) throw new Invalid('Черновик уже изменён или опубликован. Откройте его заново.')
+      return { createdId }
     }
+    const saved = await q(
+      `UPDATE yd_challenges SET plan=$1, description=$2, target=$3, version=version+1
+      WHERE id=$4 AND owner=$5 AND version=$6 AND NOT published RETURNING id`,
+      [JSON.stringify(plan), description, target, a.previous.id, s.space, a.previous.version],
+    )
+    if (!saved.length) throw new Invalid('Черновик уже изменён или опубликован. Откройте его заново.')
     return
   }
   if (a.type === 'publish') {

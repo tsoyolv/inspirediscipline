@@ -2,8 +2,9 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
 import type { Browser, Locator, Page } from 'playwright-core'
-import { connect, initialize, insert } from '../server/db.js'
+import { connect, initialize, insert, type Database } from '../server/db.js'
 import { createApp } from '../server/http.js'
+import { execute } from '../server/service.js'
 import { daily } from '../shared/model.js'
 
 const day = '2026-12-13'
@@ -84,6 +85,105 @@ async function checkArchive(
   await marked.tap()
   await p.getByRole('checkbox', { name, checked: false }).waitFor()
   assert.equal(await p.locator('.earned').textContent(), '0 за день')
+}
+
+async function checkDrafts(
+  browser: Browser,
+  url: string,
+  db: Database,
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const title = 'Прогулка в парке'
+  const plan = {
+    title,
+    kind: 'habit',
+    area: 'health',
+    icon: 'walk',
+    points: 3,
+    days: daily,
+    time: '',
+    date: day,
+  }
+  const act = (action?: unknown) => execute(db, day, 'personal', action)
+  // Two publications and multiple drafts share a title. Match by ID through both moves.
+  const ids: string[] = []
+  for (let n = 0; n < 14; n++) {
+    const spec = { plan, description: 'Маршрут ' + n, target: 7 }
+    const { createdId, challenges } = await act({ type: 'draft', spec })
+    ids.push(createdId!)
+    if (n === 1 || n === 12)
+      await act({ type: 'publish', id: createdId, version: challenges[0].version })
+  }
+  for (const width of [375, 430]) {
+    const p = await browser.newPage({
+      viewport: { width, height: width === 375 ? 750 : 900 },
+      hasTouch: true,
+      isMobile: true,
+      locale: 'ru-RU',
+    })
+    p.setDefaultTimeout(5000)
+    const errors: string[] = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    const button = (name: string) => p.getByRole('button', { name, exact: true })
+    const id = ids[width === 375 ? 4 : 6]
+    const card = p.locator('#challenge-' + id)
+    const edit = card.getByRole('button', { name: 'Изменить' })
+    const publish = card.getByRole('button', { name: 'Опубликовать' })
+    const join = card.getByRole('button', { name: 'Принять' })
+    const bottom = async () => (await p.getByRole('status').boundingBox())!.y
+    const visible = async (target: Locator) => {
+      await target.waitFor()
+      assert.equal(await card.getAttribute('data-highlighted'), '')
+      const bounds = (await card.boundingBox())!
+      assert.ok(bounds.y >= 59 && bounds.y + bounds.height <= (await bottom()))
+      await focused(target, 59, await bottom())
+    }
+    try {
+      await p.goto(url)
+      await button('Демо').tap()
+      await button('Открыть личный план').tap()
+      await p.getByRole('checkbox', { name: longTitle }).waitFor()
+      await p.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-top', '59px')
+        document.documentElement.style.setProperty('--safe-bottom', '34px')
+      })
+      await button('Челленджи').tap()
+      await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const initial = (await card.boundingBox())!.y
+      const description = 'От набережной до парка ' + width
+      if (width === 375) await edit.tap()
+      else await edit.press('Enter')
+      await p.getByLabel('Условия').fill(description)
+      await button('Сохранить черновик').press('Enter')
+      await p.getByRole('dialog').waitFor({ state: 'hidden' })
+      await visible(edit)
+      assert.ok(Math.abs((await card.boundingBox())!.y - initial) < 1)
+      await snap(p, 'edited-draft-' + width)
+      if (width === 375) await publish.tap()
+      else {
+        await p.keyboard.press(browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab')
+        await focused(publish, 59, await bottom())
+        await p.keyboard.press('Enter')
+      }
+      await visible(join)
+      assert.equal(await card.locator('.conditions').textContent(), description)
+      await snap(p, 'published-draft-' + width)
+      if (width === 375) await join.tap()
+      else await p.keyboard.press('Enter')
+      const row = p.locator('.item[data-highlighted] .item-open')
+      await row.waitFor()
+      await focused(row, 59, await bottom())
+      const joined = (await act()).items.filter((i) => i.challenge === id)
+      assert.equal(joined.length, 1)
+      assert.equal(await row.evaluate((el) => el.parentElement!.id), 'item-' + joined[0].id)
+      await p.keyboard.press('Enter')
+      await p.getByRole('dialog').getByText(description).waitFor()
+      assert.deepEqual(errors, [])
+    } finally {
+      await p.close()
+    }
+  }
+  console.log('OK: editing and publishing among identical titles, focus, joining by challenge ID')
 }
 
 async function checkAdditions(
@@ -342,6 +442,7 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
     assert.deepEqual(errors, [])
     console.log('OK: 32 items, reordering, archive focus and marks, safe areas and on-screen keyboards')
     await checkAdditions(browser, url, snap)
+    await checkDrafts(browser, url, db, snap)
   } finally {
     server.close()
     await db.close()

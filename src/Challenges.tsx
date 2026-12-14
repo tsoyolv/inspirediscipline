@@ -24,7 +24,7 @@ function Conditions({ entry, today }: { entry: LocalChallenge; today: string }) 
         <Points value={plan.points} />
       </div>
       <div>
-        <h3>{plan.title}</h3>
+        <h3 id={'title-' + entry.id}>{plan.title}</h3>
         <span className="meta">
           {areas[plan.area]} · {plan.kind === 'task' ? 'Разовая задача' : repeatLabel(plan.days)}
         </span>
@@ -67,7 +67,12 @@ export function Challenges({
   const drafts = state.challenges.filter((c) => !c.published)
   const published = state.challenges.filter((c) => c.published && !taken.has(c.id))
   const join = (id: string) => (
-    <button className="secondary" disabled={busy} onClick={() => act({ type: 'join', challenge: id })}>
+    <button
+      className="secondary"
+      aria-describedby={'title-' + id}
+      disabled={busy}
+      onClick={() => act({ type: 'join', challenge: id })}
+    >
       <Plus size={19} />
       Принять
     </button>
@@ -115,16 +120,24 @@ export function Challenges({
           <h2>Черновики</h2>
           <div className="cards">
             {drafts.map((c) => (
-              <article className="card stack" key={c.id}>
+              <article className="card stack" key={c.id} id={'challenge-' + c.id}>
                 <Conditions entry={c} today={state.today} />
-                <small>Публикация только в этом профиле. После неё условия нельзя изменить.</small>
+                <small id={'terms-' + c.id}>
+                  Публикация только в этом профиле. После неё условия нельзя изменить.
+                </small>
                 <div className="split draft-actions">
-                  <button className="text-button" disabled={busy} onClick={() => editDraft(c)}>
+                  <button
+                    className="text-button"
+                    aria-describedby={'title-' + c.id}
+                    disabled={busy}
+                    onClick={() => editDraft(c)}
+                  >
                     <PencilLine size={16} />
                     Изменить
                   </button>
                   <button
                     className="secondary"
+                    aria-describedby={'title-' + c.id + ' terms-' + c.id}
                     disabled={busy}
                     onClick={() => act({ type: 'publish', id: c.id, version: c.version })}
                   >
@@ -141,7 +154,7 @@ export function Challenges({
           <h2>Мои публикации</h2>
           <div className="cards">
             {published.map((c) => (
-              <article className="card stack" key={c.id}>
+              <article className="card stack" key={c.id} id={'challenge-' + c.id}>
                 <Conditions entry={c} today={state.today} />
                 {join(c.id)}
               </article>
@@ -161,7 +174,7 @@ export function Challenges({
                   <Points value={c.points} />
                 </div>
                 <div>
-                  <h3>{c.title}</h3>
+                  <h3 id={'title-' + c.id}>{c.title}</h3>
                   <span className="meta">
                     {c.target} дней · {areas[c.area]}
                   </span>

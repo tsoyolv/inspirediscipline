@@ -256,18 +256,18 @@ export function visibleRow(before: Item[], after: Item[]) {
   return stable[Math.floor(stable.length / 2)]
 }
 
-function keepInView(row: HTMLElement) {
+function keepInView(row: HTMLElement, alignTall: 'start' | 'end' = 'start') {
   const bounds = row.getBoundingClientRect()
   const style = getComputedStyle(document.documentElement)
   const top = parseFloat(style.scrollPaddingTop)
   const bottom =
-    document.querySelector('.toast')?.getBoundingClientRect().top ??
-    window.innerHeight - parseFloat(style.scrollPaddingBottom)
-  if (bounds.top < top || bounds.bottom > bottom - 8)
-    row.scrollIntoView({
-      block: bounds.height > bottom - top - 8 ? 'start' : 'center',
-      inline: 'nearest',
-    })
+    (document.querySelector('.toast')?.getBoundingClientRect().top ??
+      window.innerHeight - parseFloat(style.scrollPaddingBottom)) - 8
+  if (bounds.top >= top && bounds.bottom <= bottom) return
+  // Center inside the space above the notice. For taller cards keep the controls in view.
+  const spare = bottom - top - bounds.height
+  const offset = spare >= 0 ? spare / 2 : alignTall === 'end' ? spare : 0
+  window.scrollBy(0, bounds.top - top - offset)
 }
 
 // Use the rendered order, including the current filter and expanded overdue tasks.
@@ -294,11 +294,14 @@ export function rememberListFocus(id: string, action: 'archive' | 'mark') {
   }
 }
 
-export function revealRow(id: string, restoreFocus = false) {
-  const row = document.getElementById('item-' + id)
+export type Highlight = { kind: 'item' | 'challenge'; id: string; focus?: boolean }
+
+export function reveal({ kind, id, focus }: Highlight) {
+  const row = document.getElementById(kind + '-' + id)
   if (!row) return
-  if (restoreFocus) row.querySelector<HTMLButtonElement>('.item-open')?.focus({ preventScroll: true })
-  keepInView(row)
+  // First action is the title, Edit on a draft, or Join after publication.
+  if (focus) row.querySelector('button')?.focus({ preventScroll: true })
+  keepInView(row, kind === 'challenge' && focus ? 'end' : 'start')
   row.dataset.highlighted = ''
   return () => row.removeAttribute('data-highlighted')
 }
