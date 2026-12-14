@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { constants, gzip } from 'node:zlib'
 import { EditConflict, istanbulDate } from '../shared/model.js'
 import type { Database } from './db.js'
 import { execute, Invalid } from './service.js'
@@ -13,6 +14,17 @@ const mime: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
+}
+
+function prefersGzip(header = '') {
+  const weights = new Map<string, number>()
+  for (const entry of header.toLowerCase().split(',')) {
+    const [name, weight = '1'] = entry.trim().split(/\s*;\s*q\s*=\s*/)
+    weights.set(name, Number(weight))
+  }
+  // An explicit gzip;q=0 takes precedence over a wildcard.
+  const quality = weights.get('gzip') ?? weights.get('*') ?? 0
+  return quality > 0 && quality <= 1 && quality >= (weights.get('identity') ?? 0)
 }
 
 async function body(req: IncomingMessage) {
@@ -50,10 +62,22 @@ export function createApp(
       "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     )
     res.setHeader('Cache-Control', 'no-store')
-    const sendJson = (code: number, payload: string) => {
-      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
-      res.end(payload)
+    res.setHeader('Vary', 'Accept-Encoding')
+    const send = (code: number, type: string, bytes: Buffer) => {
+      res.statusCode = code
+      res.setHeader('Content-Type', type)
+      const text =
+        type.startsWith('text/') || type.startsWith('application/json') || type === 'image/svg+xml'
+      if (!text || bytes.length < 4096 || !prefersGzip(req.headers['accept-encoding']))
+        return res.end(bytes)
+      gzip(bytes, { level: constants.Z_BEST_SPEED }, (err, compressed) => {
+        if (err || compressed.length >= bytes.length) return res.end(bytes)
+        res.setHeader('Content-Encoding', 'gzip')
+        res.end(compressed)
+      })
     }
+    const sendJson = (code: number, payload: string) =>
+      send(code, 'application/json; charset=utf-8', Buffer.from(payload))
     const json = (code: number, data: unknown) => sendJson(code, JSON.stringify(data))
     try {
       const host = (req.headers.host || '').split(':')[0]
@@ -80,14 +104,16 @@ export function createApp(
         // The validator includes the profile and server day, but not a single write's receipt.
         const { markDelta, replayed, ...state } = result
         const payload = JSON.stringify(state)
-        const tag = '"' + createHash('sha256').update(payload).digest('base64url') + '"'
+        // Gzip and identity carry the same plan with different bytes.
+        const digest = '"' + createHash('sha256').update(payload).digest('base64url') + '"'
+        const tag = 'W/' + digest
         if (req.method === 'POST') {
           res.setHeader('X-State-ETag', tag)
           if (markDelta !== undefined || replayed !== undefined) return json(200, result)
         } else {
           res.setHeader('ETag', tag)
           const known = req.headers['if-none-match']?.split(',').map((v) => v.trim())
-          if (known?.some((v) => v === tag || v === 'W/' + tag || v === '*')) {
+          if (known?.some((v) => v === tag || v === digest || v === '*')) {
             res.writeHead(304)
             return res.end()
           }
@@ -101,8 +127,7 @@ export function createApp(
         mime[path.extname(file)]
       ) {
         const bytes = await readFile(path.join(root, file))
-        res.writeHead(200, { 'Content-Type': mime[path.extname(file)] })
-        return res.end(bytes)
+        return send(200, mime[path.extname(file)], bytes)
       }
       json(404, { error: 'Страница не найдена' })
     } catch (e) {

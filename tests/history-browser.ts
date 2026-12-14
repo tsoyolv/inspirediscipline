@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { get, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { buffer } from 'node:stream/consumers'
+import { gunzipSync } from 'node:zlib'
 import type { Browser, Page } from 'playwright-core'
 import { connect, initialize, insert } from '../server/db.js'
 import { createApp } from '../server/http.js'
@@ -9,6 +12,28 @@ import { daily, shift } from '../shared/model.js'
 const today = '2026-12-13'
 const areas = ['health', 'learning', 'work', 'people'] as const
 const points = [3, 6, 9] as const
+
+async function checkTransfer(url: string) {
+  // Read the wire bytes directly. Fetch would transparently decompress them.
+  const read = async (accept: string) => {
+    const request = get(url, { headers: { 'Accept-Encoding': accept } })
+    const [response] = (await once(request, 'response')) as [IncomingMessage]
+    assert.equal(response.statusCode, 200)
+    assert.equal(response.headers.vary, 'Accept-Encoding')
+    return { headers: response.headers, bytes: await buffer(response) }
+  }
+  const compressed = await read('br, GZip;q=0.8')
+  assert.equal(compressed.headers['content-encoding'], 'gzip')
+  assert.match(compressed.headers.etag!, /^W\//)
+  const plan = gunzipSync(compressed.bytes)
+  assert.ok(compressed.bytes.length < plan.length / 4)
+  for (const accept of ['identity', 'gzip;q=0, *;q=1', 'br', 'identity;q=1, gzip;q=0.5']) {
+    const plain = await read(accept)
+    assert.equal(plain.headers['content-encoding'], undefined)
+    assert.equal(plain.headers.etag, compressed.headers.etag)
+    assert.deepEqual(plain.bytes, plan)
+  }
+}
 
 export async function checkHistory(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   const db = await connect('memory://')
@@ -46,6 +71,8 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    const endpoint = url + '/api/state?space=personal'
+    await checkTransfer(endpoint)
     for (const width of [375, 430]) {
       const p = await browser.newPage({
         viewport: { width, height: width === 375 ? 750 : 900 },
@@ -62,14 +89,16 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
           .filter({ hasText: String(date) })
           .tap()
       const first = p.locator('.plan .item').first()
+      const transfer = (method: string) =>
+        p.waitForResponse((r) => r.url() === endpoint && r.request().method() === method)
       const toggle = async (checked: boolean) => {
+        const saved = transfer('POST')
         await first.getByRole('checkbox', { checked: !checked }).tap()
+        assert.equal((await saved).headers()['content-encoding'], 'gzip')
         await first.getByRole('checkbox', { checked }).waitFor()
       }
       const refresh = async () => {
-        const response = p.waitForResponse(
-          (r) => r.url().endsWith('/api/state?space=personal') && r.request().method() === 'GET',
-        )
+        const response = transfer('GET')
         await p.evaluate(() => window.dispatchEvent(new Event('focus')))
         const r = await response
         await r.finished()
@@ -82,13 +111,17 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
       }
       await p.goto(url)
       await tap('Демо')
+      const opened = transfer('GET')
       await tap('Открыть личный план')
+      assert.equal((await opened).headers()['content-encoding'], 'gzip')
       await p.locator('.hero-value').filter({ hasText: '23 из 24' }).waitFor()
       const tag = await refresh()
-      const unchanged = await fetch(url + '/api/state?space=personal', {
-        headers: { 'If-None-Match': tag },
+      const unchanged = await fetch(endpoint, {
+        headers: { 'If-None-Match': tag, 'Accept-Encoding': 'identity' },
       })
       assert.equal(unchanged.status, 304)
+      assert.equal(unchanged.headers.get('vary'), 'Accept-Encoding')
+      assert.equal(unchanged.headers.get('content-encoding'), null)
       assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
       assert.equal(await first.locator('.flame').textContent(), '1095')
       assert.equal(await p.locator('.earned').textContent(), '+141 за день')
@@ -154,7 +187,7 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
     }
     assert.deepEqual(errors, [])
     console.log(
-      'OK: 26,303 entries, bodyless refresh before and after undo, streak, totals, 200% score and recent marks',
+      'OK: 26,303 entries, gzip and identity, bodyless refresh, undo, streak, totals, 200% score and recent marks',
     )
   } finally {
     server.close()
