@@ -62,3 +62,31 @@ export async function request(
   if (!response.ok) throw new Error('Не удалось загрузить данные')
   return { ...result, etag: response.headers.get(write ? 'x-state-etag' : 'etag') ?? undefined }
 }
+
+export class OfflineError extends Error {}
+
+export async function call<T>(path: string, body?: object, token?: string): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+  try {
+    const headers: Record<string, string> = {}
+    if (body) headers['Content-Type'] = 'application/json'
+    if (token) headers.authorization = 'Bearer ' + token
+    const response = await fetch('/api/' + path, {
+      signal: controller.signal,
+      method: body ? 'POST' : 'GET',
+      headers,
+      body: JSON.stringify(body),
+    })
+    const result = await response.json()
+    if (response.status === 401) throw new PhoneAccessError(result.error)
+    if (!response.ok) throw new Error(result.error || 'Попробуйте ещё раз.')
+    return result
+  } catch (e) {
+    if (e instanceof TypeError || e instanceof DOMException || e instanceof SyntaxError)
+      throw new OfflineError('Нет связи с Mac. Проверьте Wi-Fi и повторите попытку.')
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}

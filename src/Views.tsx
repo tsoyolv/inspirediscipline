@@ -325,6 +325,7 @@ export function Profile({
         />
       </label>
       {error.hint('name')}
+      {!demo && <small>Это имя увидят другие участники сообщества. Ваши дела останутся личными.</small>}
       <SaveButton
         failure={failure}
         className={demo ? 'secondary' : 'primary'}

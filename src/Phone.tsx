@@ -2,7 +2,7 @@ import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { QRCodeSVG } from 'qrcode.react'
 import { ChevronDown, QrCode, UserPlus } from 'lucide-react'
 import type { Invitation, Profile, Session } from '../shared/model.js'
-import { requestId } from './api.js'
+import { call, OfflineError, requestId } from './api.js'
 import {
   notifySignOut,
   shortId,
@@ -15,33 +15,6 @@ import {
 } from './session.js'
 
 type Directory = { profiles: Profile[]; available: boolean; active: string[] }
-
-class OfflineError extends Error {}
-
-async function call<T>(path: string, body?: object, token?: string): Promise<T> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10000)
-  try {
-    const headers: Record<string, string> = {}
-    if (body) headers['Content-Type'] = 'application/json'
-    if (token) headers.authorization = 'Bearer ' + token
-    const response = await fetch('/api/' + path, {
-      signal: controller.signal,
-      method: body ? 'POST' : 'GET',
-      headers,
-      body: JSON.stringify(body),
-    })
-    const result = await response.json()
-    if (!response.ok) throw new Error(result.error || 'Попробуйте ещё раз.')
-    return result
-  } catch (e) {
-    if (e instanceof TypeError || e instanceof DOMException || e instanceof SyntaxError)
-      throw new OfflineError('Нет связи с Mac. Проверьте Wi-Fi и повторите попытку.')
-    throw e
-  } finally {
-    clearTimeout(timer)
-  }
-}
 
 export function Phone() {
   const [directory, setDirectory] = useState<Directory>()
@@ -212,7 +185,7 @@ export function Phone() {
               {choice === 'personal'
                 ? 'Код откроет ваш личный план и демо. Для другого человека выберите «Новый пользователь».'
                 : creating
-                  ? 'У нового пользователя будет свой пустой план. Для повторного входа выберите его имя в списке.'
+                  ? 'После входа имя увидят участники сообщества, а вы станете друзьями. Личный план останется приватным. Для повторного входа выберите имя в списке.'
                   : 'Сверьте номер профиля. Код откроет дела и прогресс выбранного пользователя.'}
             </p>
           )}
@@ -368,7 +341,7 @@ export function PhoneLogin({ children }: LoginProps) {
       )}
       {(!session || locked) && (
         <div className="loading sign-in">
-          <img src="/mark.svg" width={60} alt="Дисциплина" />
+          <img src="/mark.svg" width={60} alt="Discipline" />
           <h1>{busy || (retry === 'logout' ? 'Выход из профиля' : 'Вход по QR-коду')}</h1>
           {message && (
             <p id="access-message" role={retry || pending.current ? 'alert' : 'status'}>

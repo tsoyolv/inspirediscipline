@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Account, Invitation, Profile, Session, Space } from '../shared/model.js'
-import type { Database, Query } from './db.js'
+import { activateMember, type Database, type Query } from './db.js'
 import { Invalid } from './service.js'
 
 const invitationRequest = z.union([
@@ -98,6 +98,7 @@ export async function login(db: Database, input: unknown, previous?: string): Pr
       return { owner: pending.owner, token, expires: Number(pending.expires) }
     }
     if (previous) await revoke(q, previous)
+    await activateMember(q, ticket.owner)
     const expires = now + 7 * 86400_000
     await q(
       `INSERT INTO yd_sessions (digest,owner,expires,recovery_digest,recovery_until)

@@ -62,6 +62,8 @@ async function start(
     const local = await listen(desktop, '127.0.0.1', previous?.local)
     assert.equal((await fetch(origin + 'api/phone')).status, 404)
     assert.equal((await fetch(origin + 'api/state?space=personal')).status, 401)
+    assert.equal((await fetch(origin + 'api/community?space=personal')).status, 401)
+    assert.equal((await fetch(local + 'api/community?space=demo')).status, 400)
     return { db, origin, local, close }
   } catch (error) {
     await close()
@@ -185,6 +187,45 @@ async function verify(p: Page, person: Person, owner: string) {
   assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), person.name)
   assert.equal(await p.locator('.account-id').innerText(), 'Профиль · ' + owner.slice(-8))
   await tap(p, 'Закрыть')
+}
+
+async function checkConnections(phones: Page[], owners: string[], returning: boolean) {
+  for (const [i, phone] of phones.entries()) {
+    const other = people[1 - i]
+    await tap(phone, 'Сообщество')
+    const list = phone.getByRole('region', { name: 'Люди' })
+    await list.getByText('Владелец Mac').waitFor()
+    await list.getByText('Вы друзья').first().waitFor()
+    assert.ok(!(await list.innerText()).includes(other.habit))
+    const person = list.getByRole('article', { name: other.name })
+    const search = phone.getByLabel('Найти человека')
+    await search.fill(i ? owners[1 - i].slice(-8) : other.name.toUpperCase())
+    await person.waitFor()
+    assert.equal(await list.getByRole('article').count(), 1)
+    if (returning) {
+      await person.getByText(i ? 'Вы подписаны' : 'Вы друзья').waitFor()
+      await person.getByRole('button', { name: 'Отписаться' }).tap()
+      await person.getByRole('button', { name: 'Подписаться' }).waitFor()
+    } else {
+      if (i === 1) await person.getByText('Подписан на вас').waitFor()
+      await person.getByRole('button', { name: 'Подписаться' }).tap()
+      await person.getByText(i ? 'Вы друзья' : 'Вы подписаны').waitFor()
+    }
+    await search.fill('')
+    await list.getByRole('button', { name: /Друзья/ }).tap()
+    assert.equal(await list.getByRole('article').count(), !returning && i ? 2 : 1)
+    const buttons = list.getByRole('group').getByRole('button')
+    assert.equal(
+      await buttons.evaluateAll(
+        (items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size,
+      ),
+      1,
+    )
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await phone.screenshot({
+      path: 'test-results/acceptance-community-' + phone.viewportSize()!.width + '.png',
+    })
+  }
 }
 
 async function logout(p: Page) {
@@ -322,6 +363,7 @@ try {
       await verify(pair[i], person, ticket.owner)
     }
     assert.notEqual(owners[0], owners[1])
+    await checkConnections(pair, owners, pair !== phones)
     const [signedOut, active] = pair
     await logout(signedOut)
     await loseMarkResponse(active, people[1])
@@ -356,7 +398,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, friendship, search and follows, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {

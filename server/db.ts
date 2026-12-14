@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 import { mkdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { catalog, daily, shift, type Plan, type Space } from '../shared/model.js'
+import { catalog, daily, shift, type Account, type Plan, type Space } from '../shared/model.js'
 
 export interface Query {
   <T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>
@@ -113,6 +113,20 @@ async function seed(q: Query, today: string) {
   }
 }
 
+// A profile is reserved at QR creation. Only a redeemed invitation makes it discoverable.
+export async function activateMember(q: Query, account: Account) {
+  const added = await q(
+    'INSERT INTO yd_members (owner) VALUES ($1) ON CONFLICT DO NOTHING RETURNING owner',
+    [account],
+  )
+  if (added.length && account !== 'personal')
+    await q(
+      `INSERT INTO yd_follows (follower,followed)
+       VALUES ('personal',$1),($1,'personal')`,
+      [account],
+    )
+}
+
 export async function initialize(db: Database, today: string) {
   await db.transaction(async (q) => {
     await q(`CREATE TABLE IF NOT EXISTS yd_profiles (
@@ -161,6 +175,22 @@ export async function initialize(db: Database, today: string) {
       published boolean NOT NULL DEFAULT false, version int NOT NULL DEFAULT 1, seq bigserial
     )`)
     await q("INSERT INTO yd_profiles VALUES ('personal', 'Мой профиль') ON CONFLICT DO NOTHING")
+    await q(`CREATE TABLE IF NOT EXISTS yd_members (
+      owner text PRIMARY KEY REFERENCES yd_profiles CHECK (owner <> 'demo')
+    )`)
+    await q(`CREATE TABLE IF NOT EXISTS yd_follows (
+      follower text NOT NULL REFERENCES yd_members, followed text NOT NULL REFERENCES yd_members,
+      PRIMARY KEY (follower,followed), CHECK (follower <> followed)
+    )`)
+    await q('CREATE INDEX IF NOT EXISTS yd_followers ON yd_follows (followed, follower)')
+    await activateMember(q, 'personal')
+    // Include people already signed in when the community feature was installed.
+    const active = await q<{ owner: Account }>(
+      `SELECT DISTINCT s.owner FROM yd_sessions s LEFT JOIN yd_members m ON m.owner=s.owner
+       WHERE s.expires > $1 AND m.owner IS NULL`,
+      [Date.now()],
+    )
+    for (const { owner } of active) await activateMember(q, owner)
     const created = await q(
       "INSERT INTO yd_profiles VALUES ('demo','Олег') ON CONFLICT DO NOTHING RETURNING id",
     )

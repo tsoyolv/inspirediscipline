@@ -12,7 +12,7 @@ desktop.listen(Number(process.env.PORT ?? 4317), '127.0.0.1', () => {
   const bound = desktop.address()
   if (!bound || typeof bound === 'string') return
   const port = bound.port
-  console.log('Дисциплина · http://127.0.0.1:' + port)
+  console.log('Discipline · http://127.0.0.1:' + port)
   if (process.env.PHONE === '0') return
   for (const { name, address } of phoneAddresses()) {
     const app = createApp(db, { phone: { address } })

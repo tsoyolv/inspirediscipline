@@ -9,6 +9,7 @@ import {
   Plus,
   QrCode,
   Trophy,
+  UsersRound,
   X,
 } from 'lucide-react'
 import {
@@ -31,6 +32,7 @@ import {
 import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
+import { Community } from './Community.js'
 import { Editor } from './Editor.js'
 import {
   focusMarkControl,
@@ -55,8 +57,20 @@ import '@fontsource-variable/manrope'
 import './style.css'
 import { Phone, PhoneLogin } from './Phone.js'
 
-const pages = { day: 'Сегодня', items: 'Мои дела', challenges: 'Челленджи', stats: 'Прогресс' }
-const navIcons = { day: CalendarDays, items: LayoutList, challenges: Trophy, stats: ChartNoAxesColumn }
+const pages = {
+  day: 'Сегодня',
+  items: 'Мои дела',
+  challenges: 'Челленджи',
+  stats: 'Прогресс',
+  community: 'Сообщество',
+}
+const navIcons = {
+  day: CalendarDays,
+  items: LayoutList,
+  challenges: Trophy,
+  stats: ChartNoAxesColumn,
+  community: UsersRound,
+}
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru') : undefined
 type Page = keyof typeof pages
 type Mark = Extract<Action, { type: 'mark' }>
@@ -410,7 +424,7 @@ function App({
     return (
       <div className="loading">
         <img src="/mark.svg" width={52} alt="" />
-        <h2>{error?.message || 'Дисциплина'}</h2>
+        <h2>{error?.message || 'Discipline'}</h2>
         {error?.refresh && (
           <button className="primary" onClick={() => load()}>
             Повторить
@@ -464,7 +478,11 @@ function App({
   const link = (p: Page) => {
     const Icon = navIcons[p]
     return (
-      <button aria-current={page === p ? 'page' : undefined} onClick={() => navigate(p)}>
+      <button
+        className={p === 'community' ? 'desktop-only' : undefined}
+        aria-current={page === p ? 'page' : undefined}
+        onClick={() => navigate(p)}
+      >
         <Icon size={22} strokeWidth={2} />
         {pages[p]}
       </button>
@@ -539,7 +557,7 @@ function App({
       <aside>
         <button className="brand desktop-only" onClick={() => navigate('day')}>
           <img src="/mark.svg" alt="" />
-          Дисциплина
+          Discipline
         </button>
         <nav aria-label="Разделы">
           {link('day')}
@@ -553,6 +571,7 @@ function App({
           </button>
           {link('challenges')}
           {link('stats')}
+          {state.space !== 'demo' && link('community')}
         </nav>
         <div className="desktop-only bottom">
           {local && (
@@ -608,6 +627,16 @@ function App({
             )}
           </div>
           <div className="mobile-only mobile-profile">
+            {state.space !== 'demo' && page !== 'community' && (
+              <button
+                className="community-open"
+                aria-label="Сообщество"
+                title="Сообщество"
+                onClick={() => navigate('community')}
+              >
+                <UsersRound size={21} />
+              </button>
+            )}
             {local && (
               <button
                 className="round"
@@ -650,6 +679,9 @@ function App({
           />
         )}
         {page === 'stats' && <Stats state={state} />}
+        {page === 'community' && state.space !== 'demo' && (
+          <Community key={state.space} space={state.space} token={token} expired={expired} />
+        )}
       </main>
       {toast && (
         <div className="toast" role="status">
