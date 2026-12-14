@@ -30,7 +30,7 @@ export interface Actions {
   state: State
   busy: boolean
   open: (item: Item) => void
-  mark: (item: Item, date: string) => void
+  mark: (item: Item, date: string, keyboard: boolean) => void
 }
 const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
 export type Filter = keyof typeof modes | 'archived'
@@ -255,7 +255,7 @@ export function Dashboard({
             busy={busy && !pending.length}
             saving={saving.has(i.id)}
             date={date}
-            onMark={() => mark(i, date)}
+            onMark={(keyboard) => mark(i, date, keyboard)}
           />
         ))}
         {!visible.length && (

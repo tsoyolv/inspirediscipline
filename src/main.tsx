@@ -33,6 +33,7 @@ import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import {
+  focusMarkControl,
   formatDay,
   formatPlanDate,
   rememberListFocus,
@@ -104,10 +105,15 @@ function App({
   const snapshot = useRef<Snapshot | undefined>(undefined)
   const anchor = useRef<ReturnType<typeof visibleRow>>(undefined)
   const restoreListFocus = useRef<(() => void) | undefined>(undefined)
+  const retryButton = useRef<HTMLButtonElement>(null)
+  const retryFocus = useRef<Mark>(undefined)
   const changes = useRef<BroadcastChannel | null>(null)
   const pendingRefresh = useRef(false)
   const lastDay = useRef(date)
   const sequence = useRef(0)
+  const retry = error?.retry
+  const lastFailed = retry?.at(-1)?.action
+  const failedMark = lastFailed?.type === 'mark' ? lastFailed : undefined
 
   function notify(message: string, marks?: Mark[]) {
     // Completing a challenge replaces its button in a different section.
@@ -224,6 +230,23 @@ function App({
   useLayoutEffect(() => {
     if (toast?.highlight) return reveal(toast.highlight)
   }, [toast])
+  useLayoutEffect(() => {
+    if (busy) return
+    const mark = retryFocus.current
+    retryFocus.current = undefined
+    if (!mark) return
+    const dialog = document.querySelector('dialog[open]')
+    const control = dialog
+      ? dialog.querySelector<HTMLButtonElement>('[data-mark]')
+      : date === mark.date
+        ? document.getElementById('item-' + mark.id)?.querySelector<HTMLButtonElement>('.check-button')
+        : null
+    // Keep an unrelated control focused if the user moved on during the request.
+    const active = document.activeElement
+    if (active !== control && active !== document.body && active !== dialog) return
+    const target = failedMark ? retryButton.current : control
+    if (target && target !== active) focusMarkControl(target)
+  }, [busy, failedMark, date])
   useEffect(() => {
     load()
     const { refresh, stop } = watchForeground(() => {
@@ -406,7 +429,11 @@ function App({
       else if (page === 'challenges' && finished(i)) selectedDay = i.log.at(-1)!.date
       setModal({ type: 'detail', id: i.id, date: selectedDay })
     },
-    mark: (i: Item, d: string) => act({ type: 'mark', id: i.id, date: d, done: !done(i, d) }),
+    mark: (i: Item, d: string, keyboard: boolean) => {
+      const mark: Mark = { type: 'mark', id: i.id, date: d, done: !done(i, d) }
+      retryFocus.current = keyboard ? mark : undefined
+      act(mark)
+    },
   }
   const editor = { type: 'editor', kind: filter === 'task' ? 'task' : 'habit' } as const
   const addFirst = () => setModal({ ...editor, fromEmpty: true })
@@ -443,7 +470,12 @@ function App({
       </button>
     )
   }
-  const retry = error?.retry
+  function handleAlert(keyboard: boolean, resend?: Write[]) {
+    // Keyboard activation removes the focused button until the request finishes.
+    if (keyboard) retryFocus.current = failedMark
+    if (resend) submit(resend)
+    else setError(undefined)
+  }
   const alert = error && (
     <div className="alert" role="alert">
       <span>
@@ -462,7 +494,11 @@ function App({
         )}
       </span>
       {retry && (
-        <button className="retry" onClick={() => submit(retry)}>
+        <button
+          className="retry"
+          ref={retryButton}
+          onClick={(event) => handleAlert(event.detail === 0, retry)}
+        >
           Повторить
         </button>
       )}
@@ -470,7 +506,7 @@ function App({
         type="button"
         className="dismiss"
         aria-label="Скрыть ошибку"
-        onClick={() => setError(undefined)}
+        onClick={(event) => handleAlert(event.detail === 0)}
       >
         <X size={18} />
       </button>

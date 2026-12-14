@@ -132,9 +132,10 @@ export function Details({
       )}
       {canMark && (
         <button
+          data-mark
           className={checked ? 'secondary' : 'primary'}
           disabled={busy}
-          onClick={() => mark(item, date)}
+          onClick={(event) => mark(item, date, event.detail === 0)}
         >
           <Check size={19} />
           {checked ? 'Снять отметку' : 'Выполнить'}

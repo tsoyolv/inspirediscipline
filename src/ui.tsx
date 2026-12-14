@@ -296,6 +296,13 @@ function keepInView(row: HTMLElement, alignTall: 'start' | 'end' = 'start') {
   window.scrollBy(0, bounds.top - top - offset)
 }
 
+export function focusMarkControl(control: HTMLButtonElement) {
+  control.focus({ preventScroll: true })
+  const dialog = control.closest('dialog')
+  if (dialog) revealField(dialog, control)
+  else if (!control.closest('.alert')) keepInView(control)
+}
+
 // Use the rendered order, including the current filter and expanded overdue tasks.
 // The original row can survive archiving when it has a mark on the selected day.
 export function rememberListFocus(id: string, action: 'archive' | 'mark') {
@@ -349,7 +356,7 @@ export function ItemRow({
   date?: string
   today: string
   open: () => void
-  onMark?: () => void
+  onMark?: (keyboard: boolean) => void
   busy: boolean
   saving?: boolean
 }) {
@@ -413,7 +420,7 @@ export function ItemRow({
           aria-label={item.title}
           aria-busy={saving || undefined}
           aria-disabled={busy || saving || undefined}
-          onClick={busy || saving ? undefined : onMark}
+          onClick={busy || saving ? undefined : (event) => onMark(event.detail === 0)}
           disabled={item.archived || date > today || (!!item.challenge && finished(item) && !checked)}
           title={
             saving
