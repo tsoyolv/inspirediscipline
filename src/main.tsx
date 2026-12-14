@@ -54,6 +54,7 @@ function App() {
   const [page, setPage] = useState<Page>('day')
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
+  const [listKey, setListKey] = useState(0)
   const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ message: string; mark?: Mark }>()
@@ -96,7 +97,7 @@ function App() {
     setBusy(false)
     if (pendingRefresh.current) {
       pendingRefresh.current = false
-      load()
+      if (!document.hidden) load()
     }
   }
   async function load(next: Space = space.current) {
@@ -139,17 +140,28 @@ function App() {
   }
   useEffect(() => {
     load()
+    // A phone can report visibility, focus and connectivity together on wake.
+    let frame = 0
+    const refresh = () => {
+      if (document.hidden || frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (document.hidden) return
+        if (updating.current) pendingRefresh.current = true
+        else load()
+      })
+    }
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh()
+    }
     if ('BroadcastChannel' in window) {
       changes.current = new BroadcastChannel('discipline-state')
       changes.current.onmessage = ({ data }) => {
-        if (updating.current) pendingRefresh.current = true
-        else if (data === space.current) load()
+        if (updating.current || data === space.current) refresh()
       }
     }
-    const refresh = () => {
-      if (!document.hidden) load()
-    }
     document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('pageshow', restore)
     window.addEventListener('focus', refresh)
     window.addEventListener('online', refresh)
     // The usual poll covers suspended phones and slightly skewed device clocks.
@@ -164,8 +176,10 @@ function App() {
     const timer = setInterval(refresh, 30000)
     return () => {
       changes.current?.close()
+      cancelAnimationFrame(frame)
       clearInterval(timer)
       clearTimeout(midnight)
+      window.removeEventListener('pageshow', restore)
       window.removeEventListener('focus', refresh)
       window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', refresh)
@@ -188,6 +202,8 @@ function App() {
       const { markDelta, replayed, ...next } = await request(space.current, write)
       showState(next)
       setModal(undefined)
+      // Reveal our own additions without resetting filters for changes from another device.
+      if (a.type === 'create' || a.type === 'join') setListKey((value) => value + 1)
       if (markDelta !== 0) changes.current?.postMessage(next.space)
       if (a.type === 'create' || a.type === 'edit') {
         if (page === 'day') {
@@ -442,7 +458,7 @@ function App() {
         {!modal && alert}
         {day && (
           <Dashboard
-            key={state.space + state.items.length}
+            key={state.space + listKey}
             {...actions}
             date={date}
             go={setDate}
@@ -450,7 +466,7 @@ function App() {
             move={(i) => act({ type: 'moveToToday', id: i.id, date: i.date })}
           />
         )}
-        {page === 'items' && <Library key={state.space + state.items.length} {...actions} />}
+        {page === 'items' && <Library key={state.space + listKey} {...actions} />}
         {page === 'challenges' && (
           <Challenges
             {...actions}

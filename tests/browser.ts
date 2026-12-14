@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { checkSchedule } from './schedule-browser.js'
+import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkMobile } from './mobile-browser.js'
 import { checkRecovery } from './recovery-browser.js'
@@ -209,6 +210,7 @@ try {
   await checkText(browser, url, snap)
   await checkRotation(browser, url, snap)
   await checkSchedule(browser, snap)
+  await checkResume(browser, snap)
   await checkProfiles(browser, snap)
   await checkMobile(browser, snap)
   await checkRecovery(browser, snap)
