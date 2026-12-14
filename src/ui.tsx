@@ -145,8 +145,11 @@ export function Sheet({
     const fit = () => {
       if (viewport && viewport.scale !== 1) return
       const height = viewport?.height ?? innerHeight
-      const bottom = Math.max(0, innerHeight - height - (viewport?.offsetTop ?? 0))
+      // The visible part of a landscape page can also be panned above the keyboard.
+      const top = viewport?.offsetTop ?? 0
+      const bottom = Math.max(0, innerHeight - height - top)
       dialog.style.setProperty('--visible-height', height + 'px')
+      dialog.style.top = top + 'px'
       dialog.style.bottom = bottom + 'px'
       const field = document.activeElement
       if (field && field !== dialog && dialog.contains(field)) {

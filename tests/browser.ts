@@ -14,6 +14,7 @@ import { checkValidation } from './validation-browser.js'
 import { checkCalendar } from './calendar-browser.js'
 import { checkText } from './text-browser.js'
 import { checkContrast } from './contrast-browser.js'
+import { checkRotation } from './rotation-browser.js'
 
 const today = '2026-12-13'
 const db = await connect('memory://')
@@ -206,6 +207,7 @@ try {
   await checkValidation(browser, url, snap)
   await checkCalendar(browser, url, snap)
   await checkText(browser, url, snap)
+  await checkRotation(browser, url, snap)
   await checkSchedule(browser, snap)
   await checkProfiles(browser, snap)
   await checkMobile(browser, snap)

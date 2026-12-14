@@ -15,6 +15,7 @@
   --side: clamp(16px, 5vw, 26px);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
   --nav-height: max(70px, 3.75rem);
   --nav: calc(var(--nav-height) + 1px + var(--safe-bottom));
   scroll-padding-block: calc(var(--safe-top) + 10px) calc(var(--nav) + 10px);
@@ -33,6 +34,7 @@ p {
   margin: 0;
 }
 body {
+  padding-inline: var(--safe-side);
   font-size: 0.9375rem;
   line-height: 1.45;
 }
@@ -385,6 +387,7 @@ aside {
   border-top: 1px solid var(--line);
   box-shadow: 0 -4px 18px #213c3105;
   padding-bottom: var(--safe-bottom);
+  padding-inline: var(--safe-side);
 }
 nav {
   display: grid;
@@ -442,7 +445,7 @@ nav button.fab {
   box-shadow: 0 4px 10px #0e655330;
   margin: auto;
 }
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-width: 1099px) and (max-height: 499px) {
   aside {
     container-type: inline-size;
   }
@@ -902,7 +905,7 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 dialog {
-  width: 100%;
+  width: calc(100% - 2 * var(--safe-side));
   max-width: 510px;
   max-height: calc(var(--visible-height, 100dvh) - var(--safe-top) - 12px);
   scroll-padding-block: 12px calc(12px + var(--safe-bottom));
@@ -1105,7 +1108,7 @@ input::-webkit-date-and-time-value {
   color: #fff;
   padding: 13px 20px;
   width: max-content;
-  max-width: 90%;
+  max-width: min(90%, 100% - 2 * var(--safe-side));
   box-shadow: 0 6px 14px #00261926;
   pointer-events: none;
 }
@@ -1148,7 +1151,7 @@ input::-webkit-date-and-time-value {
 main > .alert {
   position: fixed;
   top: calc(var(--safe-top) + 10px);
-  inset-inline: 12px;
+  inset-inline: calc(var(--safe-side) + 12px);
   margin: auto;
   max-width: 580px;
 }
@@ -1239,7 +1242,7 @@ main > .alert {
     display: none;
   }
 }
-@media (min-width: 530px) {
+@media (min-width: 530px) and (min-height: 500px), (min-width: 1100px) {
   .hero {
     min-height: 205px;
   }
@@ -1255,6 +1258,8 @@ main > .alert {
   .earned {
     font-size: 0.875rem;
   }
+}
+@media (min-width: 530px) {
   dialog {
     margin: auto;
     border-radius: 24px;
@@ -1280,7 +1285,37 @@ main > .alert {
     font-size: 0.875rem;
   }
 }
-@media (min-width: 900px) {
+/* Keep the mobile controls in place when a phone rotates past 900px wide. */
+@media (min-width: 530px) and (max-width: 1099px) and (max-height: 499px) {
+  :root {
+    --nav-height: max(58px, 3.5rem);
+  }
+  main {
+    padding-top: calc(10px + var(--safe-top));
+  }
+  header {
+    margin-bottom: 12px;
+  }
+  .heading {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+  }
+  .date-nav {
+    margin-bottom: 0;
+  }
+  .dashboard {
+    gap: 10px;
+  }
+  .hero {
+    min-height: 0;
+  }
+  .hero-copy {
+    padding-block: 10px;
+  }
+}
+@media (min-width: 900px) and (min-height: 500px), (min-width: 1100px) {
   :root {
     --rail: max(213px, 7.5rem + 90px);
     --nav: 12px;
@@ -1491,7 +1526,7 @@ main > .alert {
     padding: 24px;
   }
 }
-@media (min-width: 900px) and (max-width: 1099px) {
+@media (min-width: 900px) and (max-width: 1099px) and (min-height: 500px) {
   .dashboard {
     grid-template-areas: 'hero' 'week' 'plan' 'active';
     grid-template-columns: minmax(0, 1fr);
