@@ -225,19 +225,35 @@ export function Points({ value }: { value: number }) {
     </span>
   )
 }
-// Keep the row at the top of a scrolled list stationary when another tab inserts above it.
-export function visibleRow() {
+// Prefer an unchanged row near the middle of the visible list. A time edit can
+// move the first row away or insert another row immediately below it.
+export function visibleRow(before: Item[], after: Item[]) {
   if (window.scrollY <= 0) return
   const list = document.querySelector('.plan, .library')?.getBoundingClientRect()
   if (!list) return
-  const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
-  const row = document.elementFromPoint(list.left + list.width / 2, top)?.closest('.item')
-  if (row) return { row, top: row.getBoundingClientRect().top }
+  const style = getComputedStyle(document.documentElement)
+  const top = parseFloat(style.scrollPaddingTop)
+  const bottom = window.innerHeight - parseFloat(style.scrollPaddingBottom)
+  let row = document.elementFromPoint(list.left + list.width / 2, top)?.closest('.item')
+  if (!row) return
+  const versions = new Map(after.map((item) => [item.id, item.version]))
+  const changed = new Set(
+    before.filter((i) => i.version !== versions.get(i.id)).map((i) => 'item-' + i.id),
+  )
+  const stable = []
+  while (row?.matches('.item')) {
+    const y = row.getBoundingClientRect().top
+    if (y >= bottom) break
+    if (!changed.has(row.id)) stable.push({ row, top: y })
+    row = row.nextElementSibling
+  }
+  return stable[Math.floor(stable.length / 2)]
 }
 
-export function revealRow(id: string) {
+export function revealRow(id: string, restoreFocus = false) {
   const row = document.getElementById('item-' + id)
   if (!row) return
+  if (restoreFocus) row.querySelector<HTMLButtonElement>('.item-open')?.focus({ preventScroll: true })
   const bounds = row.getBoundingClientRect()
   const style = getComputedStyle(document.documentElement)
   const top = parseFloat(style.scrollPaddingTop)
@@ -249,12 +265,8 @@ export function revealRow(id: string) {
       block: bounds.height > bottom - top - 8 ? 'start' : 'center',
       inline: 'nearest',
     })
-  row.dataset.added = ''
-  const timer = window.setTimeout(() => row.removeAttribute('data-added'), 1700)
-  return () => {
-    window.clearTimeout(timer)
-    row.removeAttribute('data-added')
-  }
+  row.dataset.saved = ''
+  return () => row.removeAttribute('data-saved')
 }
 
 export function ItemRow({

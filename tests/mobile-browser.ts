@@ -53,7 +53,7 @@ async function checkAdditions(
       const other = tabs.find((tab) => tab !== p)!
       const width = p.viewportSize()!.width
       const shown = async (name: string) => {
-        const row = p.locator('.item[data-added]').filter({ hasText: name })
+        const row = p.locator('.item[data-saved]').filter({ hasText: name })
         await row.waitFor()
         assert.equal(await row.locator('strong').textContent(), name)
         const bounds = (await row.boundingBox())!
@@ -79,7 +79,25 @@ async function checkAdditions(
         await other.getByRole('checkbox', { name }).waitFor()
         assert.ok(Math.abs((await anchor.boundingBox())!.y - start) < 1)
         assert.equal(await other.locator('.tabs [aria-pressed=true]').textContent(), 'Привычки')
-        assert.equal(await other.locator('[data-added]').filter({ hasText: name }).count(), 0)
+        assert.equal(await other.locator('[data-saved]').filter({ hasText: name }).count(), 0)
+      }
+      // Move the reader's top row. Their unchanged neighbours should stay in place.
+      await tap(p, 'Привычки')
+      const name = 'Дело 13'
+      const peerRow = other.locator('.item-open').filter({ hasText: name })
+      await peerRow.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 32))
+      const before = (await anchor.boundingBox())!.y
+      for (const time of ['05:30', '']) {
+        await p.locator('.item-open').filter({ hasText: name }).tap()
+        await tap(p, 'Изменить')
+        await p.getByLabel('Время', { exact: true }).fill(time)
+        await tap(p, 'Сохранить')
+        await p.getByRole('dialog').waitFor({ state: 'hidden' })
+        await shown(name)
+        await peerRow.getByText(time || 'Привычка', { exact: true }).waitFor()
+        assert.ok(Math.abs((await anchor.boundingBox())!.y - before) < 1)
+        for (const tab of tabs)
+          assert.equal(await tab.locator('.tabs [aria-pressed=true]').textContent(), 'Привычки')
       }
       await tap(p, 'Мои дела')
       await tap(p, 'Архив')
@@ -187,6 +205,22 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
         await p.getByRole('checkbox', { name: longTitle, checked }).waitFor()
         await focused(checks.last(), top, nav.y)
       }
+      await button('Привычки').tap()
+      const edited = rows.filter({ hasText: longTitle })
+      await edited.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      for (const time of ['06:00', '']) {
+        await edited.press('Enter')
+        await button('Изменить').press('Enter')
+        await p.getByLabel('Время', { exact: true }).fill(time)
+        await button('Сохранить').press('Enter')
+        await dialog.waitFor({ state: 'hidden' })
+        const toast = (await p.getByRole('status').boundingBox())!
+        await focused(edited, top, toast.y)
+        const position = time ? rows.first() : rows.last()
+        assert.equal(await position.locator('strong').textContent(), longTitle)
+        assert.equal(await button('Привычки').getAttribute('aria-pressed'), 'true')
+        await snap(p, (time ? 'edited-first-' : 'edited-last-') + width)
+      }
       await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
       const last = (await button('Выбрать челлендж').boundingBox())!
       assert.ok(last.y + last.height <= nav.y)
@@ -241,7 +275,7 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
       await p.close()
     }
     assert.deepEqual(errors, [])
-    console.log('OK: 32 items, safe areas, focus after keyboard actions, resized and overlaid keyboards')
+    console.log('OK: 32 items, reordering and focus, safe areas, resized and overlaid keyboards')
     await checkAdditions(browser, url, snap)
   } finally {
     server.close()

@@ -48,6 +48,7 @@ const navIcons = { day: CalendarDays, items: LayoutList, challenges: Trophy, sta
 const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru') : undefined
 type Page = keyof typeof pages
 type Mark = Extract<Action, { type: 'mark' }>
+type Notice = { message: string; marks?: Mark[]; rowId?: string; restoreFocus?: boolean }
 type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind'] }
@@ -69,7 +70,7 @@ function App() {
   const [addedId, setAddedId] = useState('')
   const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<{ message: string; marks?: Mark[] }>()
+  const [toast, setToast] = useState<Notice>()
   const [pending, setPending] = useState<Mark[]>([])
   const queue = useRef<Write[]>([])
   const updating = useRef(false)
@@ -129,7 +130,8 @@ function App() {
       const current = await request(next, { known: snapshot.current })
       if (sequence.current !== id) return
       if (current !== snapshot.current) {
-        if (!switching && current.today === lastDay.current) anchor.current = visibleRow()
+        if (!switching && current.today === snapshot.current?.today)
+          anchor.current = visibleRow(snapshot.current.items, current.items)
         showState(current, switching)
       }
       // A successful background read does not confirm a failed save.
@@ -169,8 +171,8 @@ function App() {
     }
   }, [state])
   useLayoutEffect(() => {
-    if (addedId) return revealRow(addedId)
-  }, [addedId])
+    if (toast?.rowId) return revealRow(toast.rowId, toast.restoreFocus)
+  }, [toast])
   useEffect(() => {
     load()
     const { refresh, stop } = watchForeground(() => {
@@ -242,8 +244,7 @@ function App() {
         if (markDelta !== 0) changes.current?.postMessage(next.space)
         updateQueue(queue.current.slice(1))
         if (a.type !== 'mark') {
-          afterSave(a, next, createdId)
-          if (replayed) notify('Уже сохранено')
+          afterSave(a, next, createdId, replayed)
           return
         }
         marks.push(a)
@@ -279,28 +280,37 @@ function App() {
       finishUpdate()
     }
   }
-  function afterSave(a: Exclude<Action, Mark>, next: State, createdId?: string) {
+  function afterSave(a: Exclude<Action, Mark>, next: State, createdId?: string, replayed = false) {
+    function saved(message: string, rowId?: string) {
+      setToast({
+        message: replayed ? 'Уже сохранено' : message,
+        rowId,
+        restoreFocus: a.type === 'edit' || a.type === 'moveToToday',
+      })
+    }
+    // Only new items reset the filter. Repeated edits can move the same row each time.
     if (createdId) setAddedId(createdId)
     if (a.type === 'create' || a.type === 'edit') {
       if (page === 'day') {
         const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
         setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
       } else if (page !== 'items') navigate('items')
-      notify(
+      saved(
         a.type === 'edit'
           ? 'Изменения сохранены'
           : a.plan.kind === 'task'
             ? 'Задача создана'
             : 'Привычка создана',
+        a.type === 'edit' ? a.id : createdId,
       )
     }
     if (a.type === 'moveToToday') {
       setDate(next.today)
-      notify('Задача перенесена на сегодня')
+      saved('Задача перенесена на сегодня', a.id)
     }
     if (a.type === 'draft' || a.type === 'publish') {
       navigate('challenges')
-      notify(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
+      saved(a.type === 'draft' ? 'Черновик сохранён' : 'Челлендж доступен в этом профиле')
     }
     if (a.type === 'join') {
       navigate('day')
@@ -310,10 +320,10 @@ function App() {
         const first = firstDay(joined, next.today)
         if (first <= maxDate) setDate(first)
       }
-      notify('Челлендж добавлен в план')
+      saved('Челлендж добавлен в план', joined?.id)
     }
-    if (a.type === 'rename') notify('Имя сохранено')
-    if (a.type === 'archive') notify(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
+    if (a.type === 'rename') saved('Имя сохранено')
+    if (a.type === 'archive') saved(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
   }
   if (!state)
     return (
