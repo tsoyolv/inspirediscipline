@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, Award, Check, LogOut, PencilLine, Zap } from 'lucide-react'
 import {
   areas,
@@ -19,7 +19,16 @@ import {
   type Space,
   type State,
 } from '../shared/model.js'
-import { Bar, formatDay, formatPlanDate, Icon, Points, repeatLabel, useFieldError } from './ui.js'
+import {
+  Bar,
+  formatDay,
+  formatPlanDate,
+  Icon,
+  Points,
+  repeatLabel,
+  SaveButton,
+  useFieldError,
+} from './ui.js'
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
 import { shortId } from './session.js'
@@ -243,12 +252,14 @@ export function Stats({ state }: { state: State }) {
 export function Profile({
   state,
   busy,
+  failure,
   save,
   switchSpace,
   logout,
 }: {
   state: State
   busy: boolean
+  failure?: ReactNode
   save: (a: Action, id: string) => void
   switchSpace: (s: Space) => void
   logout?: () => void
@@ -313,12 +324,13 @@ export function Profile({
         />
       </label>
       {error.hint('name')}
-      <button
+      <SaveButton
+        failure={failure}
         className={demo ? 'secondary' : 'primary'}
         disabled={busy || !name.trim() || name.trim() === previous}
       >
         {busy ? 'Подождите…' : 'Сохранить'}
-      </button>
+      </SaveButton>
       {state.space === 'personal' && (
         <>
           <hr />

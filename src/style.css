@@ -982,6 +982,10 @@ dialog::backdrop {
 .sheet form {
   gap: 14px;
 }
+.save-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (max-height: 780px) {
   .sheet form.challenge-editor {
     gap: 11px;

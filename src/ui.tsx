@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type ComponentProps } from 'react'
 import {
   Apple,
   Bike,
@@ -88,10 +88,14 @@ export function Bar({ n, total }: { n: number; total: number }) {
 }
 function revealField(dialog: HTMLDialogElement, field: Element) {
   const bounds = dialog.getBoundingClientRect()
-  const rect = field.getBoundingClientRect()
+  let rect = field.getBoundingClientRect()
   const style = getComputedStyle(dialog)
   const end = bounds.bottom - parseFloat(style.scrollPaddingBottom)
   const start = bounds.top + parseFloat(style.scrollPaddingTop)
+  // Keep the connection message and the submit button together when the keyboard moves.
+  // On a very short landscape screen prioritise the focused control.
+  const action = field.closest('.save-action')?.getBoundingClientRect()
+  if (action && action.height <= end - start) rect = action
   const description = field.getAttribute('aria-describedby')
   const hint = description ? document.getElementById(description) : null
   const bottom = hint?.getBoundingClientRect().bottom ?? rect.bottom
@@ -100,6 +104,24 @@ function revealField(dialog: HTMLDialogElement, field: Element) {
     dialog.scrollTop += (rect.top - 30 + bottom - start - end) / 2
   } else if (rect.bottom > end) dialog.scrollTop += rect.bottom - end
   else if (rect.top < start) dialog.scrollTop += rect.top - start
+}
+
+export function SaveButton({ failure, ...props }: ComponentProps<'button'> & { failure?: ReactNode }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const failed = !!failure
+  useLayoutEffect(() => {
+    const button = ref.current
+    const dialog = button?.closest('dialog')
+    if (!failed || !button || !dialog) return
+    button.focus({ preventScroll: true })
+    revealField(dialog, button)
+  }, [failed])
+  return (
+    <div className="save-action">
+      {failure}
+      <button {...props} type="submit" ref={ref} />
+    </div>
+  )
 }
 
 export function useFieldError<Field extends string>() {

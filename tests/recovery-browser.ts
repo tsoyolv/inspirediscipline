@@ -9,7 +9,7 @@ import { execute } from '../server/service.js'
 const day = '2026-12-14'
 const endpoint = /\/api\/state\?space=demo$/
 
-async function visibleFailure(p: Page) {
+async function visibleFailure(p: Page, submit?: string) {
   const alert = p.getByRole('alert').filter({ hasText: 'Wi-Fi' })
   await alert.waitFor()
   const box = (await alert.boundingBox())!
@@ -20,6 +20,26 @@ async function visibleFailure(p: Page) {
       return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
     }),
   )
+  if (!submit) return
+  // Check before tapping. Playwright would otherwise scroll an unreachable button into view.
+  const action = p.getByRole('button', { name: submit, exact: true })
+  const bounds = await action.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const dialog = el.closest('dialog')!
+    const view = visualViewport!
+    const safe = parseFloat(getComputedStyle(dialog).getPropertyValue('--safe-bottom')) || 0
+    return {
+      start: Math.max(view.offsetTop, dialog.getBoundingClientRect().top),
+      end: Math.min(view.offsetTop + view.height, dialog.getBoundingClientRect().bottom) - safe,
+      top: r.top,
+      bottom: r.bottom,
+      hit: el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+      focused: document.activeElement === el,
+    }
+  })
+  assert.ok(box.y >= bounds.start && box.y + box.height <= bounds.top, JSON.stringify({ box, bounds }))
+  assert.ok(bounds.bottom <= bounds.end && bounds.hit, submit + ' ' + JSON.stringify(bounds))
+  assert.ok(bounds.focused, 'Lost keyboard focus on ' + submit)
 }
 
 export async function checkRecovery(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
@@ -75,6 +95,11 @@ export async function checkRecovery(browser: Browser, snap: (p: Page, name: stri
       const input = p.getByLabel('Название')
       await input.fill(title)
       await p.setViewportSize({ width, height: 410 })
+      await p.evaluate(() => {
+        const style = document.documentElement.style
+        style.setProperty('--safe-top', '44px')
+        style.setProperty('--safe-bottom', '34px')
+      })
       const count = async () => {
         const state = await execute(db, day, 'demo')
         return challenge
@@ -84,7 +109,7 @@ export async function checkRecovery(browser: Browser, snap: (p: Page, name: stri
       fault = challenge ? 'offline' : 'timeout'
       await Promise.all([p.waitForRequest((req) => req.method() === 'POST'), tap(submit)])
       if (fault === 'timeout') await p.clock.fastForward(11000)
-      await visibleFailure(p)
+      await visibleFailure(p, submit)
       await snap(p, 'offline-form-' + width)
       assert.equal(await count(), 0)
       assert.equal(await input.inputValue(), title)
@@ -94,9 +119,23 @@ export async function checkRecovery(browser: Browser, snap: (p: Page, name: stri
       )
       await p.evaluate(() => window.dispatchEvent(new Event('online')))
       await (await refreshed).finished()
-      await visibleFailure(p)
-      await tap(submit)
-      await visibleFailure(p)
+      await visibleFailure(p, submit)
+      // Some phones pan the keyboard over the layout instead of shrinking the page.
+      await p.setViewportSize({ width, height })
+      await p.evaluate(() => {
+        document.documentElement.style.fontSize = '200%'
+        const view = visualViewport!
+        Object.defineProperty(view, 'height', { configurable: true, value: 410 })
+        Object.defineProperty(view, 'offsetTop', { configurable: true, value: 70 })
+        view.dispatchEvent(new Event('resize'))
+        return new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        )
+      })
+      await visibleFailure(p, submit)
+      await p.keyboard.press('Enter')
+      await visibleFailure(p, submit)
+      await snap(p, 'offline-form-large-' + width)
       assert.equal(await count(), 1)
       assert.equal(await input.inputValue(), title)
       fault = undefined
@@ -108,6 +147,11 @@ export async function checkRecovery(browser: Browser, snap: (p: Page, name: stri
       assert.equal(attempts.length, 3)
       assert.match(attempts[0], /^[a-f0-9]{32}$/)
       assert.equal(new Set(attempts).size, 1)
+      await p.evaluate(() => {
+        for (const key of ['height', 'offsetTop']) Reflect.deleteProperty(visualViewport!, key)
+        document.documentElement.removeAttribute('style')
+        visualViewport!.dispatchEvent(new Event('resize'))
+      })
       await p.setViewportSize({ width, height })
       if (challenge) await tap('Сегодня')
       const name = 'Позвонить родителям'
@@ -131,11 +175,48 @@ export async function checkRecovery(browser: Browser, snap: (p: Page, name: stri
       await check(false).waitFor()
       await p.getByRole('alert').waitFor({ state: 'hidden' })
       assert.equal(attempts.length, 6)
+
+      // Enter can submit while the only visible field is at the top of a long form.
+      const profile = width === 375
+      if (profile) await tap('Мой профиль')
+      else {
+        await p.locator('.item-open').filter({ hasText: name }).tap()
+        await tap('Изменить')
+      }
+      const field = profile ? p.getByLabel('Имя', { exact: true }) : input
+      const value = profile ? 'Ирина' : 'Позвонить вечером'
+      await p.setViewportSize({ width, height: 410 })
+      await p.evaluate(() => {
+        document.documentElement.style.fontSize = '200%'
+      })
+      await field.fill(value)
+      fault = 'offline'
+      await field.press('Enter')
+      await visibleFailure(p, 'Сохранить')
+      await tap('Скрыть ошибку')
+      await p.getByRole('alert').waitFor({ state: 'hidden' })
+      assert.equal(attempts.length, 7)
+      assert.equal(await field.inputValue(), value)
+      fault = 'lost'
+      await field.press('Enter')
+      await visibleFailure(p, 'Сохранить')
+      fault = undefined
+      await p.keyboard.press('Enter')
+      await p.getByRole('dialog').waitFor({ state: 'hidden' })
+      assert.equal(attempts.length, 9)
+      assert.equal(new Set(attempts.slice(6)).size, 1)
+      const result = await execute(db, day, 'demo')
+      if (profile) assert.equal(result.name, value)
+      else {
+        const updated = result.items.find((i) => i.id === item.id)!
+        assert.equal(updated.title, value)
+        assert.equal(updated.version, item.version + 1)
+      }
       await p.close()
     }
     assert.deepEqual(errors, [])
     console.log(
-      'OK: offline load, timeout, lost and truncated replies, reconnect and retry without duplicate writes',
+      'OK: offline load, timeout, visible save actions at 100–200% text, keyboard retry and no duplicate writes',
     )
   } finally {
     server.close()

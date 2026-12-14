@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Check } from 'lucide-react'
 import {
   areas,
@@ -14,10 +14,10 @@ import {
   type Plan,
   type ChallengeSpec,
 } from '../shared/model.js'
-import { Icon, iconTitle, Tabs, useFieldError } from './ui.js'
+import { Icon, iconTitle, SaveButton, Tabs, useFieldError } from './ui.js'
 import { requestId } from './api.js'
 
-type EditorProps = { date: string; busy: boolean } & (
+type EditorProps = { date: string; busy: boolean; failure?: ReactNode } & (
   | {
       mode: 'plan'
       item?: Item
@@ -320,7 +320,7 @@ export function Editor(props: EditorProps) {
           Изменения расписания действуют с сегодняшнего дня. История прошлых дней сохранится.
         </small>
       )}
-      <button className="primary" type="submit" disabled={busy}>
+      <SaveButton className="primary" failure={props.failure} disabled={busy}>
         <Check size={19} />
         {busy
           ? 'Сохраняем…'
@@ -331,7 +331,7 @@ export function Editor(props: EditorProps) {
               : habit
                 ? 'Создать привычку'
                 : 'Создать задачу'}
-      </button>
+      </SaveButton>
     </form>
   )
 }

@@ -37,6 +37,7 @@ export function Phone() {
   const [directory, setDirectory] = useState<Directory>()
   const [choice, choose] = useState('personal')
   const [name, setName] = useState('')
+  const pending = useRef<{ name: string; creationId: string } | null>(null)
   const [issue, setIssue] = useState<Invitation>()
   const [error, setError] = useState('')
   const [unavailable, setUnavailable] = useState('')
@@ -92,7 +93,14 @@ export function Phone() {
     setIssue(undefined)
     setError('')
     try {
-      const next = await call<Invitation>('invites', choice === 'new' ? { name } : { owner: choice })
+      if (choice === 'new' && pending.current?.name !== name.trim()) {
+        pending.current = { name: name.trim(), creationId: crypto.randomUUID() }
+      }
+      const next = await call<Invitation>(
+        'invites',
+        choice === 'new' ? pending.current! : { owner: choice },
+      )
+      pending.current = null
       setIssue(next)
       choose(next.profile.id)
       setName('')

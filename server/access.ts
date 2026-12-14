@@ -5,7 +5,7 @@ import type { Database, Query } from './db.js'
 import { Invalid } from './service.js'
 
 const invitation = z.union([
-  z.strictObject({ name: z.string().trim().min(1).max(32) }),
+  z.strictObject({ name: z.string().trim().min(1).max(32), creationId: z.uuid().optional() }),
   z.strictObject({ owner: z.union([z.literal('personal'), z.string().regex(/^user-[0-9a-f-]{36}$/)]) }),
 ])
 const secret = () => randomBytes(32).toString('base64url')
@@ -31,14 +31,18 @@ export async function issue(db: Database, links: string[], input: unknown): Prom
   if (!links.length) throw new Invalid('Подключите Mac к Wi-Fi и перезапустите сервер.')
   const data = request.data
   return db.transaction(async (q) => {
-    const [profile] =
-      'name' in data
-        ? await q<Profile>('INSERT INTO yd_profiles (id,name) VALUES ($1,$2) RETURNING id,name', [
-            'user-' + randomUUID(),
-            data.name,
-          ])
-        : await q<Profile>('SELECT id,name FROM yd_profiles WHERE id=$1', [data.owner])
+    const owner = 'name' in data ? 'user-' + (data.creationId ?? randomUUID()) : data.owner
+    // A lost response must replace the invitation, without creating a second empty plan.
+    if ('name' in data) {
+      await q('INSERT INTO yd_profiles (id,name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING', [
+        owner,
+        data.name,
+      ])
+    }
+    const [profile] = await q<Profile>('SELECT id,name FROM yd_profiles WHERE id=$1', [owner])
     if (!profile) throw new Invalid('Профиль не найден. Откройте список заново.')
+    if ('name' in data && data.name !== profile.name)
+      throw new Invalid('Имя профиля изменилось. Выберите его в списке заново.')
     const token = secret()
     const id = randomUUID()
     const now = Date.now()

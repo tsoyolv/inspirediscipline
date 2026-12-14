@@ -49,6 +49,24 @@ test('Приглашение одноразовое на всех адресах
   }
 })
 
+test('Повтор выдачи приглашения после потери ответа заменяет только код', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const input = { name: 'Оля', creationId: '306bb899-28db-42f0-bafe-835e8167cfe7' }
+    const first = await issue(db, links, input)
+    const repeat = await issue(db, links, input)
+    assert.deepEqual(repeat.profile, first.profile)
+    assert.notEqual(repeat.id, first.id)
+    await assert.rejects(issue(db, links, { ...input, name: 'Ира' }), Invalid)
+    assert.deepEqual(await directory(db), { profiles: [first.profile], active: [repeat.id] })
+    await assert.rejects(login(db, code(first)), AccessDenied)
+    assert.equal((await login(db, code(repeat))).owner, first.profile.id)
+  } finally {
+    await db.close()
+  }
+})
+
 test('У одноимённых пользователей разные дела и очки. После выхода и перезапуска доступ возвращается по новому коду', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'discipline-users-'))
   let db = await connect(dir)

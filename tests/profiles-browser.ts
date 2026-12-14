@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { connect, initialize, type Database } from '../server/db.js'
+import { directory } from '../server/access.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
 
@@ -138,7 +139,29 @@ async function phoneSessions(
         await p.goto(renewed)
         await p.getByRole('alert').waitFor()
         assert.equal(await created.count(), 0)
-        await p.goto(await invite('new', 'Саша'))
+        // Lose the invite response after the profile was committed. Retrying must only rotate the QR.
+        await laptop.getByLabel('Для кого').selectOption('new')
+        await laptop.getByLabel('Имя пользователя').fill('Саша')
+        await laptop.route(
+          '**/api/invites',
+          async (route) => {
+            const response = await route.fetch()
+            assert.equal(response.status(), 200)
+            await route.abort('failed')
+          },
+          { times: 1 },
+        )
+        await tap(laptop, 'Создать приглашение')
+        await laptop.getByRole('alert').filter({ hasText: 'Нет связи' }).waitFor()
+        const original = await directory(db)
+        assert.equal(original.profiles.length, 1)
+        assert.equal(await laptop.getByLabel('Имя пользователя').inputValue(), 'Саша')
+        const link = await invite('new', 'Саша')
+        const renewedDirectory = await directory(db)
+        assert.deepEqual(renewedDirectory.profiles, original.profiles)
+        assert.equal(renewedDirectory.active.length, 1)
+        assert.notDeepEqual(renewedDirectory.active, original.active)
+        await p.goto(link)
         await p.getByText('Пока нет дел').waitFor()
         const account = await laptop.getByLabel('Для кого').inputValue()
         await tap(p, 'Мой профиль')

@@ -65,7 +65,13 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-type Failure = { message: string; refresh?: boolean; retry?: Write[]; conflict?: boolean }
+type Failure = {
+  message: string
+  refresh?: boolean
+  retry?: Write[]
+  conflict?: boolean
+  save?: boolean
+}
 
 function confirmed(current: State, mark: Mark) {
   const item = current.items.find((i) => i.id === mark.id)
@@ -316,6 +322,7 @@ function App({
         message += ' Проверьте остальные отметки.'
       setError({
         message,
+        save: form && e instanceof ConnectionError,
         retry: !form && e instanceof ConnectionError ? remaining : undefined,
       })
     } finally {
@@ -454,11 +461,17 @@ function App({
           Повторить
         </button>
       )}
-      <button className="dismiss" aria-label="Скрыть ошибку" onClick={() => setError(undefined)}>
+      <button
+        type="button"
+        className="dismiss"
+        aria-label="Скрыть ошибку"
+        onClick={() => setError(undefined)}
+      >
         <X size={18} />
       </button>
     </div>
   )
+  const saveFailure = error?.save && alert
   const close = () => setModal(undefined)
   const dialogTitle =
     modal?.type === 'challenge'
@@ -599,10 +612,11 @@ function App({
       )}
       {modal && (
         <Sheet title={dialogTitle} busy={busy} close={close} key={modal.type + formKey}>
-          {alert}
+          {!saveFailure && alert}
           {modal.type === 'editor' && (
             <Editor
               mode="plan"
+              failure={saveFailure}
               item={item}
               kind={modal.kind}
               date={day ? date : state.today}
@@ -613,6 +627,7 @@ function App({
           {modal.type === 'challenge' && (
             <Editor
               mode="challenge"
+              failure={saveFailure}
               date={state.today}
               busy={busy}
               draft={modal.draft}
@@ -631,7 +646,14 @@ function App({
             />
           )}
           {modal.type === 'profile' && (
-            <Profile state={state} busy={busy} save={act} switchSpace={load} logout={logout} />
+            <Profile
+              state={state}
+              busy={busy}
+              failure={saveFailure}
+              save={act}
+              switchSpace={load}
+              logout={logout}
+            />
           )}
           {modal.type === 'phone' && <Phone />}
           {modal.type === 'detail' && item && (
