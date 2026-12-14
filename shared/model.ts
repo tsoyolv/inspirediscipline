@@ -56,6 +56,7 @@ export interface Item extends Plan {
   challenge: string | null
   target: number
   archived: boolean
+  /** One entry per day, in ascending order as returned by the server. */
   log: Entry[]
   previous: PreviousSchedule[]
 }
@@ -170,7 +171,7 @@ export function shift(date: string, n: number) {
   d.setUTCDate(d.getUTCDate() + n)
   return d.toISOString().slice(0, 10)
 }
-export const weekday = (date: string) => new Date(date).getUTCDay() || 7
+export const weekday = (date: string | number) => new Date(date).getUTCDay() || 7
 export function firstDay(plan: Plan, from: string) {
   if (plan.kind === 'task') return plan.date
   const start = from > plan.date ? from : plan.date
@@ -183,9 +184,23 @@ export function startChallenge(plan: Plan, today: string): Plan {
   return { ...plan, date: plan.date < today ? today : plan.date }
 }
 export const weekOf = (date: string) => daily.map((d) => shift(date, d - weekday(date)))
-export const done = (item: Item, date: string) => item.log.some((e) => e.date === date)
-export const progressThrough = (item: Item, date: string) =>
-  item.log.filter((e) => e.date <= date).length
+// The first entry after the selected day also gives the count through that day.
+export function progressThrough(item: Item, date: string) {
+  const { log } = item
+  let low = 0
+  let high = log.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (log[mid].date <= date) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+export function entryOn(item: Item, date: string) {
+  const entry = item.log[progressThrough(item, date) - 1]
+  return entry?.date === date ? entry : undefined
+}
+export const done = (item: Item, date: string) => !!entryOn(item, date)
 export const finished = (item: Item) => item.log.length >= item.target
 export const overdue = (item: Item, today: string) =>
   item.kind === 'task' && !item.archived && !item.log.length && item.date < today
@@ -208,14 +223,34 @@ export function scheduled(item: Item, date: string) {
 }
 export function streak(item: Item, date: string, today = date) {
   if (item.kind === 'task' || !item.log.length) return 0
+  // ISO calendar dates parse at UTC midnight. Only gaps need a schedule lookup.
+  const day = 86400000
+  const openDay = Date.parse(today)
+  const last = item.log.at(-1)!.date
+  let cursor = Date.parse(item.challenge && finished(item) && date > last ? last : date)
+  // Walk the schedule changes backwards along with the entries. Skip entire
+  // archived periods and dates before a start instead of testing each day.
+  const rules = [...item.previous, item].map((rule, i) => ({
+    from: i ? Date.parse(item.previous[i - 1].until) : -Infinity,
+    start: rule.archived ? Infinity : Date.parse(rule.date),
+    days: rule.days,
+  }))
+  let index = rules.length - 1
   let count = 0
-  const dates = new Set(item.log.map((e) => e.date))
-  let cursor =
-    item.challenge && finished(item) && date > item.log.at(-1)!.date ? item.log.at(-1)!.date : date
-  while (cursor >= item.log[0].date) {
-    if (dates.has(cursor)) count++
-    else if (cursor !== today && habitDue(scheduleAt(item, cursor), cursor)) break
-    cursor = shift(cursor, -1)
+  for (let i = progressThrough(item, date) - 1; i >= 0; i--) {
+    const completed = Date.parse(item.log[i].date)
+    while (cursor > completed) {
+      while (cursor < rules[index].from) index--
+      const rule = rules[index]
+      if (cursor < rule.start) {
+        cursor = rule.from - day
+        continue
+      }
+      if (cursor !== openDay && rule.days.includes(weekday(cursor))) return count
+      cursor -= day
+    }
+    count++
+    cursor = completed - day
   }
   return count
 }

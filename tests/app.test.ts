@@ -7,18 +7,21 @@ import { connect, initialize, type Database } from '../server/db.js'
 import { execute, Invalid } from '../server/service.js'
 import {
   done,
+  entryOn,
   EditConflict,
   firstDay,
   finished,
   istanbulDate,
   msToMidnight,
   overdue,
+  progressThrough,
   scheduleAt,
   scheduled,
   shift,
   streak,
   summary,
   weekOf,
+  type Item,
   type Plan,
 } from '../shared/model.js'
 
@@ -62,6 +65,48 @@ test('Отдельные профили, повторная инициализа
   assert.equal(demo.items.length, 6)
   assert.equal((await act()).items.length, 0)
   await assert.rejects(act({ type: 'mark', id: demo.items[0].id, date: today, done: false }), Invalid)
+})
+test('Длинная история учитывает пропуски, архив и смену расписания на каждую дату', () => {
+  const date = (n: number) => shift('2024-01-01', n) // Monday
+  const base = { ...plan, date: date(0), archived: false }
+  const item: Item = {
+    ...base,
+    id: 'history',
+    version: 4,
+    date: date(490),
+    days: [1, 4, 7],
+    challenge: null,
+    target: 21,
+    previous: [
+      { ...base, until: date(90) },
+      { ...base, archived: true, until: date(365) },
+      { ...base, days: [2, 4, 6], until: date(480) },
+    ],
+    log: [],
+  }
+  // Build expectations forward, independently of the backward streak calculation.
+  let count = 0
+  let run = 0
+  const expected = []
+  for (let n = 0; n < 1096; n++) {
+    const days = n < 90 ? [1, 3, 7] : n >= 365 && n < 480 ? [2, 4, 6] : n >= 490 ? [1, 4, 7] : []
+    const due = days.includes((n % 7) + 1)
+    const marked = due && n % 61 !== 0
+    if (marked) {
+      item.log.push({ date: date(n), area: 'learning', points: 6 })
+      count++
+      run++
+    }
+    const open = run
+    if (due && !marked) run = 0
+    expected.push({ date: date(n), count, open, closed: run, marked })
+  }
+  for (const day of expected) {
+    assert.equal(progressThrough(item, day.date), day.count, day.date)
+    assert.equal(entryOn(item, day.date)?.date, day.marked ? day.date : undefined, day.date)
+    assert.equal(streak(item, day.date), day.open, day.date)
+    assert.equal(streak(item, day.date, date(1096)), day.closed, day.date)
+  }
 })
 test('Проверка формы на сервере и расписание на стыке недель', async () => {
   for (const change of [

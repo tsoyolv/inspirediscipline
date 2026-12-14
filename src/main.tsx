@@ -314,8 +314,7 @@ function App() {
         id: i.id,
         date: i.kind === 'task' ? i.date : page === 'day' ? date : state.today,
       }),
-    mark: (i: Item, d: string) =>
-      act({ type: 'mark', id: i.id, date: d, done: !i.log.some((e) => e.date === d) }),
+    mark: (i: Item, d: string) => act({ type: 'mark', id: i.id, date: d, done: !done(i, d) }),
     add: (kind: Item['kind']) => setModal({ type: 'editor', kind }),
   }
   const create = () => (page === 'challenges' ? setModal({ type: 'challenge' }) : actions.add('habit'))

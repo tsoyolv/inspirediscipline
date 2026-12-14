@@ -27,7 +27,7 @@ import {
 } from 'lucide-react'
 import {
   areas,
-  done,
+  entryOn,
   finished,
   progressThrough,
   scheduleAt,
@@ -242,11 +242,12 @@ export function ItemRow({
   busy: boolean
   saving?: boolean
 }) {
-  const checked = !!date && done(item, date)
-  const count = streak(item, date && date < today ? date : today, today)
+  const entry = date ? entryOn(item, date) : undefined
+  const checked = !!entry
+  const count = date && !item.challenge ? streak(item, date < today ? date : today, today) : 0
   const label = item.challenge ? 'Челлендж' : item.kind === 'habit' ? 'Привычка' : 'Задача'
   const rule = date ? scheduleAt(item, date) : item
-  const amount = item.log.find((e) => e.date === date)?.points ?? rule.points
+  const amount = entry?.points ?? rule.points
   return (
     <div className={'item' + (checked ? ' complete' : '')}>
       <button className="item-open" onClick={open}>

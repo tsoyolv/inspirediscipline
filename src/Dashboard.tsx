@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react'
 import {
-  done,
+  entryOn,
   finished,
   maxDate,
   minDate,
@@ -35,7 +35,19 @@ export interface Actions {
 }
 type Filter = 'all' | 'habit' | 'task'
 const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
-const byDay = (items: Item[], date: string) => items.filter((i) => scheduled(i, date))
+function planForDay(items: Item[], date: string) {
+  const list = items.filter((i) => scheduled(i, date))
+  let n = 0
+  let points = 0
+  for (const item of list) {
+    const entry = entryOn(item, date)
+    if (entry) {
+      n++
+      points += entry.points
+    }
+  }
+  return { list, n, points }
+}
 
 function Week({
   date,
@@ -57,8 +69,7 @@ function Week({
     const target = shift(date, offset)
     go(target < minDate ? minDate : target > maxDate ? maxDate : target)
   }
-  const entries = items.flatMap((i) => i.log).filter((e) => days.includes(e.date))
-  const points = entries.reduce((acc, e) => acc + e.points, 0)
+  const plans = days.map((d) => planForDay(items, d))
   return (
     <section className="card week" aria-label="Неделя">
       <div className="split desktop-only">
@@ -100,8 +111,7 @@ function Week({
         }}
       >
         {days.map((d, k) => {
-          const list = byDay(items, d)
-          const n = list.filter((i) => done(i, d)).length
+          const { list, n } = plans[k]
           const full = n > 0 && n === list.length
           return (
             <button
@@ -136,11 +146,11 @@ function Week({
       <div className="week-summary desktop-only">
         <span>
           <CircleCheckBig size={18} />
-          Выполнено <b>{entries.length}</b>
+          Выполнено <b>{plans.reduce((sum, p) => sum + p.n, 0)}</b>
         </span>
         <span>
           <Zap size={18} />
-          Очки <b>{points}</b>
+          Очки <b>{plans.reduce((sum, p) => sum + p.points, 0)}</b>
         </span>
       </div>
     </section>
@@ -202,15 +212,11 @@ export function Dashboard({
   const [filter, setFilter] = useState<Filter>('all')
   const { items, today } = state
   const timeFor = (item: Item) => scheduleAt(item, date).time || '24:00'
-  const list = byDay(items, date).sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
+  const { list, n, points } = planForDay(items, date)
+  list.sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
   const visible = list.filter((i) => filter === 'all' || i.kind === filter)
   const saving = new Set(pending.filter((m) => m.date === date).map((m) => m.id))
   const late = date === today && filter !== 'habit' ? items.filter((i) => overdue(i, today)) : []
-  const n = list.filter((i) => done(i, date)).length
-  const points = list
-    .flatMap((i) => i.log)
-    .filter((e) => e.date === date)
-    .reduce((a, e) => a + e.points, 0)
   return (
     <div className="dashboard">
       <section className="hero">

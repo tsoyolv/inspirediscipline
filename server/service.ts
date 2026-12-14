@@ -5,6 +5,7 @@ import {
   catalog,
   daily,
   EditConflict,
+  entryOn,
   finished,
   firstDay,
   maxDate,
@@ -171,7 +172,7 @@ async function apply(q: Query, s: State, a: Action) {
   if (!i) throw new Invalid('Дело не найдено')
   if (a.type === 'mark') {
     if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
-    const entry = i.log.find((e) => e.date === a.date)
+    const entry = entryOn(i, a.date)
     if (Boolean(entry) === a.done) return 0
     if (i.archived) throw new Invalid('Сначала верните дело из архива')
     if (entry) {

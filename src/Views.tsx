@@ -5,6 +5,7 @@ import {
   areas,
   catalog,
   done,
+  entryOn,
   finished,
   levelSize,
   progressThrough,
@@ -39,7 +40,7 @@ export function Details({
   archive: () => void
 }) {
   const { today } = state
-  const entry = item.log.find((e) => e.date === date)
+  const entry = entryOn(item, date)
   const checked = !!entry
   const rule = scheduleAt(item, date)
   const habit = item.kind === 'habit'
@@ -227,7 +228,7 @@ export function Stats({ state }: { state: State }) {
         <div className="facts">
           {!count && <p>Здесь появятся выполненные дела.</p>}
           {state.items
-            .flatMap((i) => i.log.map((e) => ({ ...e, title: i.title, id: i.id })))
+            .flatMap((i) => i.log.slice(-8).map((e) => ({ ...e, title: i.title, id: i.id })))
             .sort((a, b) => b.date.localeCompare(a.date))
             .slice(0, 8)
             .map((e) => (

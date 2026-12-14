@@ -10,6 +10,7 @@ import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkMobile } from './mobile-browser.js'
 import { checkMarks } from './marks-browser.js'
+import { checkHistory } from './history-browser.js'
 import { checkRecovery } from './recovery-browser.js'
 import { checkEdits } from './edits-browser.js'
 import { checkValidation } from './validation-browser.js'
@@ -215,6 +216,7 @@ try {
   await checkProfiles(browser, snap)
   await checkMobile(browser, snap)
   await checkMarks(browser, snap)
+  await checkHistory(browser, snap)
   await checkRecovery(browser, snap)
   console.log(
     'OK: 7 viewport sizes, mobile workflow, profile isolation, QR, persistence, score, archive, custom habit and task challenges',
