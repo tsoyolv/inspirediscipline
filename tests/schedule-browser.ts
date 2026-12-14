@@ -126,6 +126,29 @@ async function checkDeadlines(
       await p.getByRole('button', { name: /Снять отметку · 13 декабря 2025/ }).tap()
       await p.getByRole('dialog').waitFor({ state: 'hidden' })
       assert.equal((await execute(db, today, 'personal')).recent.length, 0)
+
+      // Completing a task from its overdue card removes the button that opened the dialog.
+      await tap('Сегодня')
+      if (width === 430) await tap('Задачи')
+      await p.locator('.late summary').tap()
+      for (const remaining of [1, 0]) {
+        await late.first().locator('.left').press('Enter')
+        await p.getByRole('button', { name: /Выполнить · 13 декабря/ }).press('Enter')
+        await p.getByRole('dialog').waitFor({ state: 'hidden' })
+        assert.equal(await late.count(), remaining)
+        const focus = remaining
+          ? late.locator('.left')
+          : width === 430
+            ? p.getByRole('button', { name: 'Задачи', exact: true })
+            : p.locator('.item-open').filter({ hasText: 'Дело 32' })
+        assert.ok(await focus.evaluate((el) => el === document.activeElement))
+        const rect = (await focus.boundingBox())!
+        assert.ok(rect.y >= 47 && rect.y + rect.height <= (await p.getByRole('status').boundingBox())!.y)
+      }
+      assert.equal(await p.locator('.earned').textContent(), '0 за день')
+      for (const item of current.items.filter((i) => i.challenge)) {
+        await execute(db, today, 'personal', { type: 'mark', id: item.id, date: item.date, done: false })
+      }
       assert.deepEqual(errors, [])
     } finally {
       await p.close()

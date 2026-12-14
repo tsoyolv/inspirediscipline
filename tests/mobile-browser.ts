@@ -22,6 +22,70 @@ async function focused(locator: Locator, top: number, bottom: number) {
   )
 }
 
+async function checkArchive(
+  p: Page,
+  top: number,
+  tab: string,
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const width = p.viewportSize()!.width
+  const button = (name: string) => p.getByRole('button', { name, exact: true })
+  const row = (name: string) => p.locator('.item-open').filter({ hasText: name })
+  const move = async (target: Locator, restore = false) => {
+    await button(restore ? 'Вернуть из архива' : 'В архив').press('Enter')
+    await p.getByRole('dialog').waitFor({ state: 'hidden' })
+    await focused(target, top, (await p.getByRole('status').boundingBox())!.y)
+  }
+  const name = 'Дело 21'
+  const marked = p.getByRole('checkbox', { name, checked: true })
+  await button('Сегодня').tap()
+  await p.getByRole('checkbox', { name }).tap()
+  await marked.waitFor()
+  await button('Мои дела').tap()
+  await button('Привычки').tap()
+  await row(name).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const position = (await row(name).boundingBox())!.y
+  await row(name).press('Enter')
+  await move(row('Дело 22'))
+  assert.ok(Math.abs((await row('Дело 22').boundingBox())!.y - position) < 1)
+  assert.equal(await button('Привычки').getAttribute('aria-pressed'), 'true')
+  await snap(p, 'archive-middle-' + width)
+  await p.keyboard.press(tab)
+  await focused(button('Подробнее · Дело 22'), top, (await p.locator('nav').boundingBox())!.y)
+  await button('Подробнее · ' + longTitle).press('Enter')
+  await move(row('Дело 31'))
+  await snap(p, 'archive-last-' + width)
+
+  // The checked habit remains in today's history even though its checkbox is disabled.
+  await button('Сегодня').tap()
+  await row(name).getByText('В архиве').waitFor()
+  assert.ok(await marked.isDisabled())
+  assert.equal(await p.locator('.earned').textContent(), '+3 за день')
+  await row(name).tap()
+  await move(row(name), true)
+  assert.ok(await marked.isEnabled())
+  await row(name).press('Enter')
+  await move(row(name))
+  assert.ok(await marked.isDisabled())
+  await snap(p, 'archive-checked-' + width)
+
+  await button('Мои дела').tap()
+  await button('Архив').tap()
+  await row(name).press('Enter')
+  await move(row(longTitle), true)
+  await p.keyboard.press('Enter')
+  await move(button('Архив'), true)
+  await p.getByText('В архиве пусто').waitFor()
+  await snap(p, 'archive-empty-' + width)
+  await p.reload()
+  await marked.waitFor()
+  assert.equal(await p.getByRole('checkbox').count(), 32)
+  assert.equal(await p.locator('.earned').textContent(), '+3 за день')
+  await marked.tap()
+  await p.getByRole('checkbox', { name, checked: false }).waitFor()
+  assert.equal(await p.locator('.earned').textContent(), '0 за день')
+}
+
 async function checkAdditions(
   browser: Browser,
   url: string,
@@ -272,10 +336,11 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
       await dialog.waitFor({ state: 'hidden' })
       await p.getByRole('heading', { name: title }).waitFor()
       await focused(button('Новый челлендж'), nav.y, height - safeBottom)
+      await checkArchive(p, top, tab, snap)
       await p.close()
     }
     assert.deepEqual(errors, [])
-    console.log('OK: 32 items, reordering and focus, safe areas, resized and overlaid keyboards')
+    console.log('OK: 32 items, reordering, archive focus and marks, safe areas and on-screen keyboards')
     await checkAdditions(browser, url, snap)
   } finally {
     server.close()

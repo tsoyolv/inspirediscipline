@@ -30,7 +30,7 @@ import { Dashboard, Library } from './Dashboard.js'
 import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
-import { formatDay, formatPlanDate, revealRow, Sheet, visibleRow } from './ui.js'
+import { formatDay, formatPlanDate, rememberListFocus, revealRow, Sheet, visibleRow } from './ui.js'
 import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
@@ -77,6 +77,7 @@ function App() {
   const space = useRef<Space>(initialSpace)
   const snapshot = useRef<Snapshot | undefined>(undefined)
   const anchor = useRef<ReturnType<typeof visibleRow>>(undefined)
+  const restoreListFocus = useRef<(() => void) | undefined>(undefined)
   const changes = useRef<BroadcastChannel | null>(null)
   const pendingRefresh = useRef(false)
   const lastDay = useRef(date)
@@ -184,6 +185,8 @@ function App() {
       const shift = saved.row.getBoundingClientRect().top - saved.top
       if (Math.abs(shift) >= 1) window.scrollBy(0, shift)
     }
+    restoreListFocus.current?.()
+    restoreListFocus.current = undefined
   }, [state])
   useLayoutEffect(() => {
     if (toast?.rowId) return revealRow(toast.rowId, toast.restoreFocus)
@@ -254,6 +257,9 @@ function App() {
         const write = queue.current[0]
         const a = write.action
         const { markDelta, replayed, createdId, ...next } = await request(space.current, { write })
+        if (a.type === 'archive' || (a.type === 'mark' && modal?.type === 'detail')) {
+          restoreListFocus.current = rememberListFocus(a.id, a.type)
+        }
         showState(next)
         setModal(undefined)
         if (markDelta !== 0) changes.current?.postMessage(next.space)

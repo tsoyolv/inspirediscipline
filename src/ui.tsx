@@ -256,10 +256,7 @@ export function visibleRow(before: Item[], after: Item[]) {
   return stable[Math.floor(stable.length / 2)]
 }
 
-export function revealRow(id: string, restoreFocus = false) {
-  const row = document.getElementById('item-' + id)
-  if (!row) return
-  if (restoreFocus) row.querySelector<HTMLButtonElement>('.item-open')?.focus({ preventScroll: true })
+function keepInView(row: HTMLElement) {
   const bounds = row.getBoundingClientRect()
   const style = getComputedStyle(document.documentElement)
   const top = parseFloat(style.scrollPaddingTop)
@@ -271,6 +268,37 @@ export function revealRow(id: string, restoreFocus = false) {
       block: bounds.height > bottom - top - 8 ? 'start' : 'center',
       inline: 'nearest',
     })
+}
+
+// Use the rendered order, including the current filter and expanded overdue tasks.
+// The original row can survive archiving when it has a mark on the selected day.
+export function rememberListFocus(id: string, action: 'archive' | 'mark') {
+  const titles = () => document.querySelectorAll<HTMLButtonElement>('.item-open, .late[open] .left')
+  // Regular marks leave their button in place. Only overdue tasks leave the list.
+  const current =
+    document.getElementById('overdue-' + id) ??
+    (action === 'archive' &&
+      document.getElementById('item-' + id)?.querySelector<HTMLButtonElement>('.item-open'))
+  if (!current) return
+  const index = Array.from(titles()).findIndex((el) => el === current)
+  if (index < 0) return
+  return () => {
+    const remaining = titles()
+    const target = current.isConnected
+      ? current
+      : (remaining[Math.min(index, remaining.length - 1)] ??
+        document.querySelector<HTMLButtonElement>('.tabs [aria-pressed=true]'))
+    if (!target) return
+    target.focus({ preventScroll: true })
+    keepInView(target)
+  }
+}
+
+export function revealRow(id: string, restoreFocus = false) {
+  const row = document.getElementById('item-' + id)
+  if (!row) return
+  if (restoreFocus) row.querySelector<HTMLButtonElement>('.item-open')?.focus({ preventScroll: true })
+  keepInView(row)
   row.dataset.highlighted = ''
   return () => row.removeAttribute('data-highlighted')
 }
@@ -325,9 +353,10 @@ export function ItemRow({
                     {count}
                   </span>
                 )}
-                {(!rule.time || (item.kind === 'task' && !count)) && !item.challenge && (
-                  <span>{label}</span>
-                )}
+                {item.archived && <span>В архиве</span>}
+                {!item.archived &&
+                  (!rule.time || (item.kind === 'task' && !count)) &&
+                  !item.challenge && <span>{label}</span>}
               </>
             ) : (
               <>
