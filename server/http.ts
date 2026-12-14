@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { constants, gzip } from 'node:zlib'
@@ -56,7 +56,7 @@ export function createApp(
   date = istanbulDate,
   root = path.resolve('dist/web'),
 ) {
-  return createServer(async (req, res) => {
+  async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
@@ -150,5 +150,23 @@ export function createApp(
       console.error(e)
       json(500, { error: 'Не удалось сохранить данные. Повторите попытку.' })
     }
+  }
+
+  const pending = new Set<Promise<void>>()
+  const app = createServer((req, res) => {
+    // A client can disconnect before a transaction commits, or receive a compressed
+    // response after the handler returns. Wait for both before closing the database.
+    const sent = new Promise<void>((done) => res.once('close', done))
+    const work = handle(req, res).then(() => sent)
+    pending.add(work)
+    work.finally(() => pending.delete(work))
   })
+  async function stop() {
+    const closed = new Promise<void>((done) => app.close(() => done()))
+    while (pending.size) await Promise.all(pending)
+    // Browsers can open TCP connections without ever sending an HTTP request.
+    app.closeAllConnections()
+    await closed
+  }
+  return Object.assign(app, { stop })
 }

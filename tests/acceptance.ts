@@ -41,14 +41,6 @@ async function listen(server: Server, address: string, previous?: string) {
   return 'http://' + address + ':' + (server.address() as AddressInfo).port + '/'
 }
 
-async function disconnect(server: Server) {
-  // Writes are complete. Drop unused connections from the still-open test browsers.
-  const closed = once(server, 'close')
-  server.close()
-  server.closeAllConnections()
-  await closed
-}
-
 async function start(
   dir: string,
   address: string,
@@ -60,7 +52,7 @@ async function start(
   const desktop = createApp(db, { links }, () => day, 'test-results/web')
   const mobile = createApp(db, { phone: { address } }, () => day, 'test-results/web')
   async function close() {
-    await Promise.all([disconnect(desktop), disconnect(mobile)])
+    await Promise.all([desktop.stop(), mobile.stop()])
     await db.close()
   }
   try {
