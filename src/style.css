@@ -678,6 +678,14 @@ nav button.fab {
 .item + .item {
   border-top: 1px solid #edf0ed;
 }
+.item[data-added] {
+  --highlight: #e7f7ef;
+  border-radius: 12px;
+  background: var(--highlight);
+  box-shadow:
+    6px 0 var(--highlight),
+    -6px 0 var(--highlight);
+}
 .item-open {
   border-radius: 14px;
   text-align: left;
@@ -821,6 +829,8 @@ nav button.fab {
 }
 .library {
   padding: 14px 15px 3px;
+  /* The last item must clear the save confirmation above the fixed navigation. */
+  margin-bottom: calc(20px + 1.5rem);
   container-type: inline-size;
 }
 .library .tabs {

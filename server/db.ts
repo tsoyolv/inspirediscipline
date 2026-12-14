@@ -122,6 +122,7 @@ export async function initialize(db: Database, today: string) {
       owner text NOT NULL REFERENCES yd_profiles, id text NOT NULL, digest text NOT NULL,
       PRIMARY KEY (owner, id)
     )`)
+    await q('ALTER TABLE yd_requests ADD COLUMN IF NOT EXISTS created_item uuid')
     await q(`CREATE TABLE IF NOT EXISTS yd_items (
       id uuid PRIMARY KEY, owner text NOT NULL REFERENCES yd_profiles,
       title text NOT NULL, kind text NOT NULL CHECK (kind IN ('task','habit')),

@@ -102,14 +102,14 @@ export function createApp(
         const input = req.method === 'POST' ? await body(req) : undefined
         const result = await execute(db, date(), space, input, req.headers['idempotency-key'])
         // The validator includes the profile and server day, but not a single write's receipt.
-        const { markDelta, replayed, ...state } = result
+        const { markDelta, replayed, createdId, ...state } = result
         const payload = JSON.stringify(state)
         // Gzip and identity carry the same plan with different bytes.
         const digest = '"' + createHash('sha256').update(payload).digest('base64url') + '"'
         const tag = 'W/' + digest
         if (req.method === 'POST') {
           res.setHeader('X-State-ETag', tag)
-          if (markDelta !== undefined || replayed !== undefined) return json(200, result)
+          if (markDelta !== undefined || replayed || createdId) return json(200, result)
         } else {
           res.setHeader('ETag', tag)
           const known = req.headers['if-none-match']?.split(',').map((v) => v.trim())

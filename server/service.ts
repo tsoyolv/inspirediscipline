@@ -130,8 +130,7 @@ async function apply(q: Query, s: State, a: Action) {
     return
   }
   if (a.type === 'create') {
-    await insert(q, s.space, a.plan)
-    return
+    return { createdId: await insert(q, s.space, a.plan) }
   }
   if (a.type === 'draft') {
     const { plan, description, target } = a.spec
@@ -185,11 +184,11 @@ async function apply(q: Query, s: State, a: Action) {
   if (a.type === 'mark') {
     if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
     const entry = entryOn(i, a.date)
-    if (Boolean(entry) === a.done) return 0
+    if (Boolean(entry) === a.done) return { markDelta: 0 }
     if (i.archived) throw new Invalid('Сначала верните дело из архива')
     if (entry) {
       await q('DELETE FROM yd_entries WHERE item=$1 AND day=$2', [i.id, a.date])
-      return -entry.points
+      return { markDelta: -entry.points }
     }
     if (!scheduled(i, a.date) || (i.challenge && finished(i))) {
       throw new Invalid('Это дело не запланировано на выбранный день')
@@ -201,7 +200,7 @@ async function apply(q: Query, s: State, a: Action) {
       rule.points,
       rule.area,
     ])
-    return rule.points
+    return { markDelta: rule.points }
   }
   if (i.challenge) throw new Invalid('Условия челленджа закреплены')
   if (a.type === 'moveToToday') {
@@ -266,20 +265,25 @@ export async function execute(
         [space, requestId, digest],
       )
       if (!saved.length) {
-        const [original] = await q('SELECT digest FROM yd_requests WHERE owner=$1 AND id=$2', [
-          space,
-          requestId,
-        ])
+        const [original] = await q<{ digest: string; created_item: string | null }>(
+          'SELECT digest,created_item FROM yd_requests WHERE owner=$1 AND id=$2',
+          [space, requestId],
+        )
         if (original.digest !== digest)
           throw new Invalid(
             'Предыдущая версия уже сохранена. Откройте её в списке, чтобы внести изменения.',
           )
-        return { ...before, replayed: true }
+        return { ...before, replayed: true, createdId: original.created_item ?? undefined }
       }
     }
-    const markDelta = await apply(q, before, action.data)
-    if (markDelta === 0) return { ...before, markDelta }
-    const after = await read(q, space, today)
-    return markDelta === undefined ? after : { ...after, markDelta }
+    const change = await apply(q, before, action.data)
+    if (change?.createdId && requestId !== undefined)
+      await q('UPDATE yd_requests SET created_item=$3 WHERE owner=$1 AND id=$2', [
+        space,
+        requestId,
+        change.createdId,
+      ])
+    const after = change?.markDelta === 0 ? before : await read(q, space, today)
+    return change ? { ...after, ...change } : after
   })
 }

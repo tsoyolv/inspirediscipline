@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   CalendarDays,
@@ -30,7 +30,7 @@ import { Dashboard, Library } from './Dashboard.js'
 import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
-import { formatDay, Sheet } from './ui.js'
+import { formatDay, revealRow, Sheet, visibleRow } from './ui.js'
 import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
@@ -66,7 +66,7 @@ function App() {
   const [page, setPage] = useState<Page>('day')
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
-  const [listKey, setListKey] = useState(0)
+  const [addedId, setAddedId] = useState('')
   const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ message: string; marks?: Mark[] }>()
@@ -75,6 +75,7 @@ function App() {
   const updating = useRef(false)
   const space = useRef<Space>(initialSpace)
   const snapshot = useRef<Snapshot | undefined>(undefined)
+  const anchor = useRef<ReturnType<typeof visibleRow>>(undefined)
   const changes = useRef<BroadcastChannel | null>(null)
   const pendingRefresh = useRef(false)
   const lastDay = useRef(date)
@@ -127,7 +128,10 @@ function App() {
     try {
       const current = await request(next, { known: snapshot.current })
       if (sequence.current !== id) return
-      if (current !== snapshot.current) showState(current, switching)
+      if (current !== snapshot.current) {
+        if (!switching && current.today === lastDay.current) anchor.current = visibleRow()
+        showState(current, switching)
+      }
       // A successful background read does not confirm a failed save.
       setError((prev) => {
         if (prev?.refresh) return undefined
@@ -155,6 +159,18 @@ function App() {
       if (switching) finishUpdate()
     }
   }
+  useLayoutEffect(() => {
+    const saved = anchor.current
+    anchor.current = undefined
+    if (saved?.row.isConnected) {
+      // Some browsers have already anchored the list by the time layout runs.
+      const shift = saved.row.getBoundingClientRect().top - saved.top
+      if (Math.abs(shift) >= 1) window.scrollBy(0, shift)
+    }
+  }, [state])
+  useLayoutEffect(() => {
+    if (addedId) return revealRow(addedId)
+  }, [addedId])
   useEffect(() => {
     load()
     const { refresh, stop } = watchForeground(() => {
@@ -220,13 +236,13 @@ function App() {
       while (queue.current.length) {
         const write = queue.current[0]
         const a = write.action
-        const { markDelta, replayed, ...next } = await request(space.current, { write })
+        const { markDelta, replayed, createdId, ...next } = await request(space.current, { write })
         showState(next)
         setModal(undefined)
         if (markDelta !== 0) changes.current?.postMessage(next.space)
         updateQueue(queue.current.slice(1))
         if (a.type !== 'mark') {
-          afterSave(a, next)
+          afterSave(a, next, createdId)
           if (replayed) notify('Уже сохранено')
           return
         }
@@ -263,9 +279,8 @@ function App() {
       finishUpdate()
     }
   }
-  function afterSave(a: Exclude<Action, Mark>, next: State) {
-    // Reveal our own additions without resetting filters for changes from another device.
-    if (a.type === 'create' || a.type === 'join') setListKey((value) => value + 1)
+  function afterSave(a: Exclude<Action, Mark>, next: State, createdId?: string) {
+    if (createdId) setAddedId(createdId)
     if (a.type === 'create' || a.type === 'edit') {
       if (page === 'day') {
         const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
@@ -291,6 +306,7 @@ function App() {
       navigate('day')
       const joined = next.items.find((i) => i.challenge === a.challenge)
       if (joined) {
+        setAddedId(joined.id)
         const first = firstDay(joined, next.today)
         if (first <= maxDate) setDate(first)
       }
@@ -501,7 +517,7 @@ function App() {
         {!modal && alert}
         {day && (
           <Dashboard
-            key={state.space + listKey}
+            key={state.space + addedId}
             {...actions}
             pending={pending}
             date={date}
@@ -510,7 +526,7 @@ function App() {
             move={(i) => act({ type: 'moveToToday', id: i.id, date: i.date })}
           />
         )}
-        {page === 'items' && <Library key={state.space + listKey} {...actions} />}
+        {page === 'items' && <Library key={state.space + addedId} {...actions} />}
         {page === 'challenges' && (
           <Challenges
             {...actions}

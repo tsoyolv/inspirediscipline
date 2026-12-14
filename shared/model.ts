@@ -77,6 +77,8 @@ export class EditConflict extends Error {
   }
 }
 export interface StateResponse extends State {
+  /** The exact item created by this request, including a retry after a lost response. */
+  createdId?: string
   /** Points changed by this mark request only. A repeated request changes nothing. */
   markDelta?: number
   /** This particular request was committed earlier. The response is the current state. */

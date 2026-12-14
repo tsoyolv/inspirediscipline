@@ -22,6 +22,88 @@ async function focused(locator: Locator, top: number, bottom: number) {
   )
 }
 
+async function checkAdditions(
+  browser: Browser,
+  url: string,
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, locale: 'ru-RU' })
+  context.setDefaultTimeout(5000)
+  const errors: string[] = []
+  context.on('weberror', (e) => errors.push(e.error().message))
+  const tap = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).tap()
+  try {
+    const tabs: Page[] = []
+    for (const width of [375, 430]) {
+      const p = await context.newPage()
+      await p.setViewportSize({ width, height: width === 375 ? 750 : 900 })
+      await p.goto(url)
+      if (!tabs.length) {
+        await tap(p, 'Демо')
+        await tap(p, 'Открыть личный план')
+      }
+      await p.getByRole('checkbox', { name: longTitle }).waitFor()
+      await p.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-top', '59px')
+        document.documentElement.style.setProperty('--safe-bottom', '34px')
+      })
+      tabs.push(p)
+    }
+    for (const p of tabs) {
+      const other = tabs.find((tab) => tab !== p)!
+      const width = p.viewportSize()!.width
+      const shown = async (name: string) => {
+        const row = p.locator('.item[data-added]').filter({ hasText: name })
+        await row.waitFor()
+        assert.equal(await row.locator('strong').textContent(), name)
+        const bounds = (await row.boundingBox())!
+        const toast = (await p.getByRole('status').boundingBox())!
+        assert.ok(bounds.y >= 59 && bounds.y + bounds.height <= toast.y)
+      }
+      await tap(other, 'Сегодня')
+      await tap(other, 'Привычки')
+      const anchor = other.getByRole('checkbox', { name: 'Дело 17', exact: true })
+      await anchor.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const start = (await anchor.boundingBox())!.y
+      await tap(p, 'Сегодня')
+      await tap(p, 'Задачи')
+      for (const time of ['', '06:00']) {
+        const name = (time ? 'Ранний подъём ' : 'Записать расходы ') + width
+        await tap(p, 'Добавить')
+        await p.getByLabel('Название').fill(name)
+        if (time) await p.getByLabel('Время', { exact: true }).fill(time)
+        await tap(p, 'Создать привычку')
+        await shown(name)
+        if (!time) await snap(p, 'added-day-' + width)
+        // The second insertion sorts above the reader's visible rows.
+        await other.getByRole('checkbox', { name }).waitFor()
+        assert.ok(Math.abs((await anchor.boundingBox())!.y - start) < 1)
+        assert.equal(await other.locator('.tabs [aria-pressed=true]').textContent(), 'Привычки')
+        assert.equal(await other.locator('[data-added]').filter({ hasText: name }).count(), 0)
+      }
+      await tap(p, 'Мои дела')
+      await tap(p, 'Архив')
+      await tap(p, 'Добавить')
+      await tap(p, 'Задача')
+      const task = 'Получить заказ ' + width
+      await p.getByLabel('Название').fill(task)
+      await tap(p, 'Создать задачу')
+      await shown(task)
+      await snap(p, 'added-library-' + width)
+      await tap(p, 'Челленджи')
+      const title = 'Прогулки после обеда ' + width
+      const article = p.getByRole('article').filter({ hasText: title })
+      await article.getByRole('button', { name: 'Опубликовать' }).tap()
+      await article.getByRole('button', { name: 'Принять' }).tap()
+      await shown(title)
+    }
+    assert.deepEqual(errors, [])
+    console.log('OK: new habits, tasks and challenges in view, stable scroll and filter in another tab')
+  } finally {
+    await context.close()
+  }
+}
+
 export async function checkMobile(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   const db = await connect('memory://')
   const server = createApp(db, {}, () => day, 'test-results/web')
@@ -160,6 +242,7 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
     }
     assert.deepEqual(errors, [])
     console.log('OK: 32 items, safe areas, focus after keyboard actions, resized and overlaid keyboards')
+    await checkAdditions(browser, url, snap)
   } finally {
     server.close()
     await db.close()

@@ -225,6 +225,38 @@ export function Points({ value }: { value: number }) {
     </span>
   )
 }
+// Keep the row at the top of a scrolled list stationary when another tab inserts above it.
+export function visibleRow() {
+  if (window.scrollY <= 0) return
+  const list = document.querySelector('.plan, .library')?.getBoundingClientRect()
+  if (!list) return
+  const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+  const row = document.elementFromPoint(list.left + list.width / 2, top)?.closest('.item')
+  if (row) return { row, top: row.getBoundingClientRect().top }
+}
+
+export function revealRow(id: string) {
+  const row = document.getElementById('item-' + id)
+  if (!row) return
+  const bounds = row.getBoundingClientRect()
+  const style = getComputedStyle(document.documentElement)
+  const top = parseFloat(style.scrollPaddingTop)
+  const bottom =
+    document.querySelector('.toast')?.getBoundingClientRect().top ??
+    window.innerHeight - parseFloat(style.scrollPaddingBottom)
+  if (bounds.top < top || bounds.bottom > bottom - 8)
+    row.scrollIntoView({
+      block: bounds.height > bottom - top - 8 ? 'start' : 'center',
+      inline: 'nearest',
+    })
+  row.dataset.added = ''
+  const timer = window.setTimeout(() => row.removeAttribute('data-added'), 1700)
+  return () => {
+    window.clearTimeout(timer)
+    row.removeAttribute('data-added')
+  }
+}
+
 export function ItemRow({
   item,
   date,
@@ -249,7 +281,7 @@ export function ItemRow({
   const rule = date ? scheduleAt(item, date) : item
   const amount = entry?.points ?? rule.points
   return (
-    <div className={'item' + (checked ? ' complete' : '')}>
+    <div className={'item' + (checked ? ' complete' : '')} id={'item-' + item.id}>
       <button className="item-open" onClick={open}>
         <Icon name={item.icon} />
         <span className="grow">

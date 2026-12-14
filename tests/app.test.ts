@@ -433,6 +433,7 @@ test('Повтор запроса после обрыва связи не соз
   assert.equal(pair.filter((r) => r.replayed).length, 1)
   assert.ok(pair.every((r) => r.items.length === count + 1))
   const { id, version } = pair[0].items.at(-1)!
+  assert.ok(pair.every((r) => r.createdId === id))
   const edit = { type: 'edit', id, version, plan: { ...plan, title: 'Прогулка в парке' } }
   await act(edit)
   await assert.rejects(execute(db, today, 'personal', edit, key), Invalid)
@@ -453,6 +454,9 @@ test('Повтор запроса после обрыва связи не соз
   assert.equal(delayed.items.at(-1)!.log.length, 0)
   const separate = await execute(db, today, 'personal', create, 'c'.repeat(32))
   assert.equal(separate.items.length, count + 2)
+  assert.equal(separate.createdId, separate.items.at(-1)!.id)
+  assert.notEqual(separate.createdId, id)
+  assert.equal((await send()).createdId, id)
 })
 
 test('Две формы не перезаписывают друг друга, отметки не мешают править дело', async () => {
