@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
 import type { Browser, Page } from 'playwright-core'
 import { issue } from '../server/access.js'
-import { connect, initialize } from '../server/db.js'
+import { connect, initialize, type Database } from '../server/db.js'
 import { createApp } from '../server/http.js'
 
 const origin = 'http://discipline.localhost'
@@ -30,6 +30,56 @@ async function cleared(p: Page) {
   await p.reload()
   await login(p).waitFor()
   assert.equal(await plan(p).count(), 0)
+}
+
+async function checkNavigation(p: Page, db: Database) {
+  let logins = 0
+  p.on('request', (r) => {
+    if (r.url() === origin + '/api/login') logins++
+  })
+  await tap(p, 'Добавить')
+  await p.getByLabel('Название').fill('Личный черновик')
+  // Open the app as another document in the same tab, leaving the editor in history.
+  await p.goto(origin + '/index.html')
+  await plan(p).waitFor()
+  await tap(p, 'Мой профиль')
+  await tap(p, 'Выйти')
+  await p.getByText(/Вы вышли из профиля/).waitFor()
+  for (const move of ['goBack', 'goForward'] as const) {
+    await p[move]()
+    await login(p).waitFor()
+    assert.ok(p.url() === origin + (move === 'goBack' ? '/' : '/index.html'))
+    assert.equal(await p.locator('.shell, dialog').count(), 0)
+  }
+  assert.equal(logins, 0)
+
+  const ticket = await issue(db, [origin + '/'], { name: 'Катя' })
+  await p.goto(ticket.links[0]).catch(() => {
+    throw new Error('Не удалось открыть приглашение второго пользователя')
+  })
+  await p.getByText('Пока нет дел').waitFor()
+  await tap(p, 'Добавить')
+  const title = p.getByLabel('Название')
+  await title.fill('План Кати')
+  await tap(p, 'Создать привычку')
+  const own = p.getByRole('checkbox', { name: 'План Кати' })
+  await own.waitFor()
+  const steps = ['goBack', 'goBack', 'goForward', 'goForward'] as const
+  for (const [i, move] of steps.entries()) {
+    await p[move]()
+    await own.waitFor()
+    assert.ok(p.url() === origin + (i % 2 ? '/' : '/index.html'))
+    assert.equal(await plan(p).count(), 0)
+    assert.equal(await p.locator('dialog').count(), 0)
+    await tap(p, 'Добавить')
+    assert.equal(await title.inputValue(), '')
+    await tap(p, 'Закрыть')
+  }
+  assert.equal(logins, 1)
+  await tap(p, 'Мой профиль')
+  assert.equal(await p.locator('.account-id').innerText(), 'Профиль · ' + ticket.profile.id.slice(-8))
+  await tap(p, 'Выйти')
+  await p.getByText(/Вы вышли из профиля/).waitFor()
 }
 
 export async function checkSignOut(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
@@ -129,9 +179,7 @@ export async function checkSignOut(browser: Browser, snap: (p: Page, name: strin
         await plan(separate).waitFor()
         await separate.reload()
         await plan(separate).waitFor()
-        await tap(separate, 'Мой профиль')
-        await tap(separate, 'Выйти')
-        await login(separate).waitFor()
+        await checkNavigation(separate, db)
         const remaining = await db.transaction((q) => q('SELECT owner FROM yd_sessions'))
         assert.equal(remaining.length, 0)
       } finally {
@@ -140,10 +188,10 @@ export async function checkSignOut(browser: Browser, snap: (p: Page, name: strin
     }
     assert.deepEqual(errors, [])
     console.log(
-      'OK: copied session, open editor, offline logout, separate QR logins and replacement with either sync mechanism',
+      'OK: copied session, offline logout, QR replacement, back and forward after logout and account switch',
     )
   } finally {
-    server.close()
+    await server.stop()
     await db.close()
   }
 }
