@@ -302,6 +302,13 @@ export function Dashboard({
   )
 }
 
+const emptyLibrary = {
+  all: 'В плане нет дел',
+  habit: 'В плане нет привычек',
+  task: 'В плане нет задач',
+  archived: 'В архиве пусто',
+}
+
 export function Library({ state, open, add, busy, filter, setFilter }: ListProps<Filter>) {
   const items = state.items.filter((i) =>
     filter === 'archived' ? i.archived : !i.archived && (filter === 'all' || i.kind === filter),
@@ -315,7 +322,7 @@ export function Library({ state, open, add, busy, filter, setFilter }: ListProps
       {!items.length && (
         <div className="empty">
           <Flame size={32} />
-          <h3>{filter === 'archived' ? 'В архиве пусто' : 'Добавьте первое дело'}</h3>
+          <h3>{emptyLibrary[filter]}</h3>
           {filter !== 'archived' && (
             <button className="secondary" onClick={add}>
               {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}

@@ -23,6 +23,95 @@ async function focused(locator: Locator, top: number, bottom: number) {
   )
 }
 
+async function checkEmptyLists(
+  browser: Browser,
+  tab: string,
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  for (const [width, height, top] of [
+    [375, 667, 47],
+    [430, 932, 59],
+  ]) {
+    const db = await connect('memory://')
+    const server = createApp(db, {}, () => day, 'test-results/web')
+    const p = await browser.newPage({
+      viewport: { width, height },
+      isMobile: true,
+      hasTouch: true,
+      locale: 'ru-RU',
+    })
+    p.setDefaultTimeout(5000)
+    const button = (name: string) => p.getByRole('button', { name, exact: true })
+    const press = (name: string) => button(name).press('Enter')
+    const closed = () => p.getByRole('dialog').waitFor({ state: 'hidden' })
+    const title = p.getByLabel('Название')
+    const errors: string[] = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    try {
+      await initialize(db, day)
+      server.listen(0, '127.0.0.1')
+      await once(server, 'listening')
+      await p.goto('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+      await press('Демо')
+      await press('Открыть личный план')
+      await p.getByText('Пока нет дел').waitFor()
+      await p.evaluate(
+        ([top, bottom]) => {
+          document.documentElement.style.setProperty('--safe-top', top + 'px')
+          document.documentElement.style.setProperty('--safe-bottom', bottom + 'px')
+        },
+        [top, safeBottom],
+      )
+      const nav = (await p.locator('nav').boundingBox())!
+      await press('Мои дела')
+      await p.getByText('В плане нет дел').waitFor()
+      // Start with opposite types to check both filtered messages in a non-empty plan.
+      for (const library of [true, false]) {
+        const habit = library === (width === 375)
+        const name = habit ? 'Вечерняя прогулка' : 'Забрать заказ'
+        const kind = habit ? 'привычку' : 'задачу'
+        const add = 'Добавить ' + kind
+        if (!library) {
+          await press(habit ? 'Привычки' : 'Задачи')
+          await p.getByText(habit ? 'В плане нет привычек' : 'В плане нет задач').waitFor()
+          await snap(p, 'library-filter-empty-' + width)
+          await press('Сегодня')
+          await press(habit ? 'Привычки' : 'Задачи')
+        } else if (!habit) await press('Задачи')
+        await press(add)
+        await p.keyboard.press('Escape')
+        await closed()
+        await focused(button(add), top, nav.y)
+        await p.keyboard.press('Enter')
+        await title.fill(name)
+        await press('Создать ' + kind)
+        await closed()
+        const row = p.locator('.item[data-highlighted] .item-open').filter({ hasText: name })
+        const bottom = (await p.getByRole('status').boundingBox())!.y
+        await focused(row, top, bottom)
+        await snap(p, (library ? 'first-library-' : 'first-day-') + width)
+        await p.keyboard.press(tab)
+        await focused(
+          library ? button('Подробнее · ' + name) : p.getByRole('checkbox', { name }),
+          top,
+          bottom,
+        )
+      }
+      await press('Добавить')
+      await title.fill('Ещё одно дело')
+      await press(width === 375 ? 'Создать задачу' : 'Создать привычку')
+      await closed()
+      await focused(button('Добавить'), nav.y, height - safeBottom)
+      assert.deepEqual(errors, [])
+    } finally {
+      await p.close()
+      server.close()
+      await db.close()
+    }
+  }
+  console.log('OK: empty lists, keyboard cancel, first row, next control and persistent add button')
+}
+
 async function checkArchive(
   p: Page,
   top: number,
@@ -362,6 +451,9 @@ async function checkAdditions(
 }
 
 export async function checkMobile(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
+  // macOS WebKit uses Option+Tab to include buttons in sequential navigation.
+  const tab = browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab'
+  await checkEmptyLists(browser, tab, snap)
   const db = await connect('memory://')
   const server = createApp(db, {}, () => day, 'test-results/web')
   const errors: string[] = []
@@ -384,8 +476,6 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
-    // macOS WebKit uses Option+Tab to include buttons in sequential navigation.
-    const tab = browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab'
     for (const width of [375, 430]) {
       const height = width === 375 ? 750 : 900
       const top = width === 375 ? 47 : 59

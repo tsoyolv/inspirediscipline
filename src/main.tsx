@@ -62,7 +62,7 @@ type Mark = Extract<Action, { type: 'mark' }>
 type Notice = { message: string; marks?: Mark[]; highlight?: Highlight }
 type Modal =
   | { type: 'profile' | 'phone' }
-  | { type: 'editor'; id?: string; kind: Item['kind'] }
+  | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
 type Failure = {
@@ -341,6 +341,8 @@ function App({
       // Reveal a new item even when the user switched kinds in the editor.
       if (a.type === 'create' && filter !== a.plan.kind) setFilter('all')
       const id = a.type === 'edit' ? a.id : createdId
+      // The empty list's add button disappears on save. The global + button stays.
+      const focus = a.type === 'edit' || (modal?.type === 'editor' && modal.fromEmpty)
       if (page === 'day') {
         const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
         setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
@@ -351,7 +353,7 @@ function App({
           : a.plan.kind === 'task'
             ? 'Задача создана'
             : 'Привычка создана',
-        id ? { kind: 'item', id, focus: a.type === 'edit' } : undefined,
+        id ? { kind: 'item', id, focus } : undefined,
       )
     }
     if (a.type === 'moveToToday') {
@@ -406,12 +408,9 @@ function App({
     },
     mark: (i: Item, d: string) => act({ type: 'mark', id: i.id, date: d, done: !done(i, d) }),
   }
-  const create = () =>
-    setModal(
-      page === 'challenges'
-        ? { type: 'challenge' }
-        : { type: 'editor', kind: filter === 'task' ? 'task' : 'habit' },
-    )
+  const editor = { type: 'editor', kind: filter === 'task' ? 'task' : 'habit' } as const
+  const addFirst = () => setModal({ ...editor, fromEmpty: true })
+  const create = () => setModal(page === 'challenges' ? { type: 'challenge' } : editor)
   const level = summary(state.items).level
   const selected = date === state.today
   const day = page === 'day'
@@ -596,7 +595,7 @@ function App({
             {...actions}
             filter={filter === 'archived' ? 'all' : filter}
             setFilter={setFilter}
-            add={create}
+            add={addFirst}
             pending={pending}
             date={date}
             go={selectDay}
@@ -605,7 +604,7 @@ function App({
           />
         )}
         {page === 'items' && (
-          <Library key={state.space} {...actions} filter={filter} setFilter={setFilter} add={create} />
+          <Library key={state.space} {...actions} filter={filter} setFilter={setFilter} add={addFirst} />
         )}
         {page === 'challenges' && (
           <Challenges
