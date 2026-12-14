@@ -9,6 +9,34 @@ import { execute } from '../server/service.js'
 const day = '2026-12-14'
 const names = ['Читать 20 минут', 'Составить план на неделю', '10 000 шагов']
 
+async function checkAlert(p: Page) {
+  const alert = p.getByRole('alert').filter({ hasText: 'Нет ответа от Mac' })
+  await alert.waitFor()
+  // Check before tapping. Playwright would try to scroll a clipped control into view.
+  const bounds = await alert.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const nav = document.querySelector('nav')!.getBoundingClientRect()
+    const top =
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0
+    const bottom = el.closest('dialog') ? innerHeight - 34 : nav.top
+    return {
+      visible: r.top >= top && r.bottom <= bottom && r.left >= 0 && r.right <= innerWidth,
+      overflow: el.scrollWidth > el.clientWidth,
+      buttons: [...el.querySelectorAll('button')].map((button) => {
+        const b = button.getBoundingClientRect()
+        return (
+          b.left >= r.left &&
+          b.right <= r.right &&
+          b.top >= r.top &&
+          b.bottom <= r.bottom &&
+          button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+        )
+      }),
+    }
+  })
+  assert.deepEqual(bounds, { visible: true, overflow: false, buttons: [true, true] })
+}
+
 export async function checkMarks(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   const db = await connect('memory://')
   const server = createApp(db, {}, () => day, 'test-results/web')
@@ -38,12 +66,14 @@ export async function checkMarks(browser: Browser, snap: (p: Page, name: string)
       p.on('pageerror', (e) => errors.push(e.message))
       const writes: { item: string; key: string }[] = []
       let pause: Promise<void> | undefined
+      let fault: 'offline' | 'lost' | undefined
       await p.route('**/api/state*', async (route) => {
         const request = route.request()
         if (request.method() !== 'POST') return route.continue()
         writes.push({ item: request.postDataJSON().id, key: request.headers()['idempotency-key'] })
         if (pause) await pause
-        if (writes.length === 5) {
+        if (fault === 'offline') return route.abort('failed')
+        if (writes.length === 5 || fault === 'lost') {
           // Lose the second undo response after commit while the third is still queued.
           await route.fetch()
           return route.abort('failed')
@@ -93,7 +123,17 @@ export async function checkMarks(browser: Browser, snap: (p: Page, name: string)
           assert.deepEqual(await entries(), [0, 0, 1])
           assert.equal(await busy.count(), 0)
           assert.equal(writes.length, 5)
+          await checkAlert(p)
           await snap(p, 'retry-marks-' + width)
+          await p.setViewportSize({ width, height: width === 375 ? 667 : 932 })
+          await p.evaluate(() => {
+            const style = document.documentElement.style
+            style.setProperty('--safe-top', '59px')
+            style.setProperty('--safe-bottom', '34px')
+            style.fontSize = '200%'
+          })
+          await checkAlert(p)
+          await snap(p, 'retry-marks-large-' + width)
           if (width === 430) {
             // A refresh can confirm the lost response but not the unsent third mark.
             await p.evaluate(() => window.dispatchEvent(new Event('online')))
@@ -109,10 +149,41 @@ export async function checkMarks(browser: Browser, snap: (p: Page, name: string)
           assert.match(await p.locator('.earned').innerText(), /\+9 /)
         }
       }
+      // Dismissing an unsent mark must not send it again.
+      fault = 'offline'
+      await checks[0].evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await checks[0].tap()
+      await checkAlert(p)
+      await snap(p, 'dismiss-mark-large-' + width)
+      const attempts = writes.length
+      await p.getByRole('button', { name: 'Скрыть ошибку' }).tap()
+      await p.getByRole('alert').waitFor({ state: 'hidden' })
+      assert.equal(writes.length, attempts)
+      assert.deepEqual(await entries(), [0, 0, 0])
+
+      // Retry from the detail sheet after losing a successful response.
+      fault = 'lost'
+      await p.locator('.item-open').filter({ hasText: names[0] }).tap()
+      await p.getByRole('button', { name: 'Выполнить', exact: true }).tap()
+      await checkAlert(p)
+      await snap(p, 'retry-detail-large-' + width)
+      assert.deepEqual(await entries(), [1, 0, 0])
+      fault = undefined
+      await p.getByRole('button', { name: 'Повторить' }).tap()
+      await p.getByRole('checkbox', { name: names[0], checked: true }).waitFor()
+      assert.equal(writes.length, attempts + 2)
+      assert.deepEqual(writes.at(-1), writes.at(-2))
+      assert.deepEqual(await entries(), [1, 0, 0])
+      assert.match(await p.locator('.earned').innerText(), /\+15 /)
+      await checks[0].tap()
+      await p.getByRole('checkbox', { name: names[0], checked: false }).waitFor()
+      assert.deepEqual(await entries(), [0, 0, 0])
       await p.close()
     }
     assert.deepEqual(errors, [])
-    console.log('OK: rapid marks and undo, repeated tap, pending states, combined score, partial retry')
+    console.log(
+      'OK: rapid marks and undo, pending states, combined score, partial retry and 200% alerts',
+    )
   } finally {
     server.close()
     await db.close()
