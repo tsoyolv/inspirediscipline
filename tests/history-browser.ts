@@ -90,7 +90,13 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
         '39456',
         '39456',
       ])
-      assert.equal(await facts.last().locator('small').count(), 8)
+      const recent = facts.last()
+      const titles = () =>
+        recent.locator('.grow').evaluateAll((rows) => rows.map((row) => row.firstChild!.textContent))
+      const latest = Array.from({ length: 8 }, (_, n) => 'Привычка ' + (24 - n))
+      // Reinstating yesterday's mark must not displace any of today's eight newest marks.
+      assert.deepEqual(await titles(), latest)
+      assert.deepEqual(await recent.locator('small').allTextContents(), Array(8).fill('13 декабря'))
       await p.evaluate(() => {
         document.documentElement.style.fontSize = '200%'
       })
@@ -102,10 +108,24 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
           .locator('b')
           .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
       )
+      await p.evaluate(() => {
+        document.documentElement.style.removeProperty('font-size')
+      })
+      await tap('Сегодня')
+      await toggle(true)
+      await p.reload()
+      await tap('Прогресс')
+      assert.deepEqual(await titles(), ['Привычка 1', ...latest.slice(0, 7)])
+      await recent.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await snap(p, 'recent-marks-' + width)
+      await tap('Сегодня')
+      await toggle(false)
+      await tap('Прогресс')
+      assert.deepEqual(await titles(), latest)
       await p.close()
     }
     assert.deepEqual(errors, [])
-    console.log('OK: 26,303 entries, past-day undo, streak, weekly totals and 200% score label')
+    console.log('OK: 26,303 entries, past-day undo, streak, totals, 200% score and recent mark order')
   } finally {
     server.close()
     await db.close()

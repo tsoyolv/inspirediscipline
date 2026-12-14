@@ -136,6 +136,10 @@ export async function initialize(db: Database, today: string) {
       points int NOT NULL CHECK (points IN (3,6,9)), area text NOT NULL,
       PRIMARY KEY (item,day)
     )`)
+    // Older entries have no recorded order. Set the default only for future inserts.
+    await q('ALTER TABLE yd_entries ADD COLUMN IF NOT EXISTS marked_seq bigint')
+    await q('CREATE SEQUENCE IF NOT EXISTS yd_mark_order OWNED BY yd_entries.marked_seq')
+    await q("ALTER TABLE yd_entries ALTER COLUMN marked_seq SET DEFAULT nextval('yd_mark_order')")
     await q(`CREATE TABLE IF NOT EXISTS yd_schedule_history (
       seq bigserial PRIMARY KEY, item uuid NOT NULL REFERENCES yd_items,
       changed_on date NOT NULL, start_day date NOT NULL, at_time text NOT NULL,

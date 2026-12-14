@@ -65,6 +65,7 @@ export interface State {
   space: Space
   name: string
   items: Item[]
+  recent: { id: string; title: string; date: string; points: Reward }[]
   challenges: LocalChallenge[]
 }
 export class EditConflict extends Error {

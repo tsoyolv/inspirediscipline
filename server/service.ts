@@ -75,9 +75,12 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     at_time AS time, challenge, target, archived FROM yd_items WHERE owner=$1 ORDER BY seq`,
     [space],
   )
+  // Keep the per-item logs chronological. Reading the tail backwards gives
+  // newest marks first within each day, with the original item order for legacy ties.
   const entries = await q<Entry & { item: string }>(
     `SELECT item, day::text AS date, e.points, e.area FROM yd_entries e
-    JOIN yd_items i ON i.id=e.item WHERE i.owner=$1 ORDER BY e.day`,
+    JOIN yd_items i ON i.id=e.item WHERE i.owner=$1
+    ORDER BY e.day, e.marked_seq NULLS FIRST, i.seq DESC`,
     [space],
   )
   const index = new Map(items.map((item) => [item.id, item]))
@@ -86,6 +89,15 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     item.previous = []
   }
   for (const { item, ...entry } of entries) index.get(item)!.log.push(entry)
+  const recent = entries
+    .slice(-8)
+    .reverse()
+    .map(({ item, date, points }) => ({
+      id: item,
+      title: index.get(item)!.title,
+      date,
+      points,
+    }))
   const history = await q<PreviousSchedule & { item: string }>(
     `SELECT item, h.changed_on::text AS until, h.start_day::text AS date, h.at_time AS time,
       h.days,h.area,h.points,h.archived FROM yd_schedule_history h
@@ -97,7 +109,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     'SELECT id, plan, description, target, published, version FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
     [space],
   )
-  return { today, name, space, items, challenges }
+  return { today, name, space, items, recent, challenges }
 }
 
 async function rememberSchedule(q: Query, item: Item, today: string) {

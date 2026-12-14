@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { connect, initialize, type Database } from '../server/db.js'
+import { connect, initialize, insert, type Database } from '../server/db.js'
 import { execute, Invalid } from '../server/service.js'
 import {
   done,
@@ -361,6 +361,61 @@ test('Перезапуск сохраняет данные на диске', asy
   db = await connect(dir)
   await initialize(db, today)
   assert.deepEqual(await act(), snapshot)
+})
+
+test('Отметки внутри дня идут от новых к старым, повтор запроса не меняет порядок', async () => {
+  const history = await connect('memory://')
+  try {
+    await initialize(history, today)
+    const yesterday = shift(today, -1)
+    const ids: string[] = []
+    await history.transaction(async (q) => {
+      for (let n = 0; n < 5; n++) {
+        const id = await insert(q, 'personal', {
+          ...plan,
+          title: 'Книга ' + n,
+          date: yesterday,
+          days: [6, 7],
+        })
+        ids.push(id)
+        // Legacy rows have dates but no order within a day.
+        if (n < 2)
+          await q('INSERT INTO yd_entries (item,day,points,area,marked_seq) VALUES ($1,$2,6,$3,NULL)', [
+            id,
+            today,
+            plan.area,
+          ])
+      }
+    })
+    const mark = (n: number, done = true, date = today, key?: string) =>
+      execute(history, today, 'personal', { type: 'mark', id: ids[n], date, done }, key)
+    const order = async () =>
+      (await execute(history, today, 'personal')).recent.map((e) => [ids.indexOf(e.id), e.date])
+    const key = '2'.repeat(32)
+    await mark(3, true, today, key)
+    await mark(2)
+    await mark(4, true, yesterday)
+    const initial = [
+      [2, today],
+      [3, today],
+      [0, today],
+      [1, today],
+      [4, yesterday],
+    ]
+    assert.deepEqual(await order(), initial)
+    assert.equal((await mark(3)).markDelta, 0)
+    await initialize(history, today)
+    assert.deepEqual(await order(), initial)
+    await mark(3, false)
+    assert.ok((await mark(3, true, today, key)).replayed)
+    assert.deepEqual(await order(), [initial[0], ...initial.slice(2)])
+    const restored = await mark(3)
+    assert.deepEqual(await order(), [initial[1], initial[0], ...initial.slice(2)])
+    assert.equal(summary(restored.items).total, 30)
+    assert.deepEqual(restored.recent[0], { id: ids[3], title: 'Книга 3', date: today, points: 6 })
+  } finally {
+    await history.close()
+  }
 })
 
 test('Повтор запроса после обрыва связи не создаёт копию и не затирает более поздние изменения', async () => {

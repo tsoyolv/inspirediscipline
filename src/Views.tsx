@@ -227,19 +227,15 @@ export function Stats({ state }: { state: State }) {
         <h2>Последние отметки</h2>
         <div className="facts">
           {!count && <p>Здесь появятся выполненные дела.</p>}
-          {state.items
-            .flatMap((i) => i.log.slice(-8).map((e) => ({ ...e, title: i.title, id: i.id })))
-            .sort((a, b) => b.date.localeCompare(a.date))
-            .slice(0, 8)
-            .map((e) => (
-              <span key={e.date + e.id}>
-                <span className="grow">
-                  {e.title}
-                  <small>{formatDay(e.date)}</small>
-                </span>
-                <Points value={e.points} />
+          {state.recent.map((e) => (
+            <span key={e.date + e.id}>
+              <span className="grow">
+                {e.title}
+                <small>{formatDay(e.date)}</small>
               </span>
-            ))}
+              <Points value={e.points} />
+            </span>
+          ))}
         </div>
       </section>
     </div>
