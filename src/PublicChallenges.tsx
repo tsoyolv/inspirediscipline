@@ -1,0 +1,313 @@
+import { useState, type ReactNode } from 'react'
+import { ChevronRight, RefreshCw, Search, Send, Trophy, UsersRound } from 'lucide-react'
+import {
+  areas,
+  firstDay,
+  startChallenge,
+  type Action,
+  type ChallengeSpec,
+  type Item,
+  type LocalChallenge,
+  type PublicChallenge,
+  type State,
+} from '../shared/model.js'
+import { formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
+import { shortId } from './session.js'
+import './public-challenges.css'
+
+export function Conditions({
+  entry,
+  today,
+  joined,
+  edit,
+  preview = false,
+}: {
+  entry: ChallengeSpec & { id: string }
+  today: string
+  joined?: Item
+  edit?: ReactNode
+  preview?: boolean
+}) {
+  const plan = joined ?? startChallenge(entry.plan, today)
+  const first = firstDay(plan, plan.date)
+  return (
+    <>
+      <div className="split">
+        <Icon name={plan.icon} />
+        <div className="grow">
+          <Points value={plan.points} />
+        </div>
+        {edit}
+      </div>
+      <div>
+        <h3 id={preview ? undefined : 'title-' + entry.id}>{plan.title}</h3>
+        <span className="meta">
+          {areas[plan.area]} · {plan.kind === 'task' ? 'Разовая задача' : repeatLabel(plan.days)}
+        </span>
+      </div>
+      {entry.description && <p className="conditions">{entry.description}</p>}
+      <div className="facts grow">
+        <span>
+          {plan.kind === 'task' ? 'Срок' : 'Первый день'}
+          <b>
+            {formatPlanDate(first, today)} {plan.time}
+          </b>
+        </span>
+        {plan.kind === 'habit' && (
+          <span>
+            Цель
+            <b>
+              {entry.target} {new Intl.PluralRules('ru').select(entry.target) === 'few' ? 'раза' : 'раз'}
+            </b>
+          </span>
+        )}
+      </div>
+    </>
+  )
+}
+
+type OpenChallenge = (id: string) => void
+
+export function PublicBoard({
+  state,
+  show,
+  refresh,
+  create,
+}: {
+  state: State
+  show: OpenChallenge
+  refresh: () => void
+  create: () => void
+}) {
+  const [query, search] = useState('')
+  const needle = query.trim().toLocaleLowerCase('ru')
+  const entries = state.publicChallenges.filter((c) =>
+    [c.plan.title, c.description, c.author.name].some((s) => s.toLocaleLowerCase('ru').includes(needle)),
+  )
+  return (
+    <section className="stack" aria-label="Общие челленджи">
+      <div className="split">
+        <label className="community-search grow">
+          <Search size={19} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Найти челлендж"
+            placeholder="Название, условие или автор"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+        <button className="round" aria-label="Обновить челленджи" onClick={refresh}>
+          <RefreshCw size={17} />
+        </button>
+      </div>
+      {entries.length === 0 ? (
+        <div className="card empty">
+          <Trophy size={32} />
+          {needle ? (
+            <>
+              <h2>Ничего не нашли</h2>
+              <button className="text-button" onClick={() => search('')}>
+                Сбросить поиск
+              </button>
+            </>
+          ) : (
+            <>
+              <h2>Пока нет общих челленджей</h2>
+              <p>Придумайте посильную цель. У каждого будет свой план, а вместе проще начать.</p>
+              <button className="secondary" onClick={create}>
+                Создать первый челлендж
+              </button>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="cards">
+          {entries.map((c) => {
+            const joined = state.items.find((i) => i.challenge === c.id)
+            return (
+              <article
+                className="card stack public-card"
+                key={c.id}
+                id={'challenge-' + c.id}
+                aria-label={c.plan.title}
+              >
+                <div className="split">
+                  <Icon name={c.plan.icon} />
+                  <small className="grow">
+                    {c.author.id === state.space ? 'Вы автор' : c.author.name}
+                  </small>
+                  <Points value={c.plan.points} />
+                </div>
+                <div>
+                  <h3>{c.plan.title}</h3>
+                  <span className="meta">
+                    {c.target === 1
+                      ? 'Один раз'
+                      : repeatLabel(c.plan.days) +
+                        ' · ' +
+                        c.target +
+                        (new Intl.PluralRules('ru').select(c.target) === 'few' ? ' раза' : ' раз')}
+                  </span>
+                </div>
+                {c.description && <p className="conditions">{c.description}</p>}
+                <div className="split roster-count">
+                  <UsersRound size={17} />
+                  <span className="grow">
+                    {c.participants.length
+                      ? 'Участников · ' + c.participants.length
+                      : 'Пока без участников'}
+                  </span>
+                  {joined && <b>{joined.archived ? 'У вас в архиве' : 'Вы участвуете'}</b>}
+                </div>
+                <button className="secondary" onClick={() => show(c.id)}>
+                  Условия и участники
+                </button>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function ChallengeAnnouncements({
+  entries,
+  show,
+}: {
+  entries: PublicChallenge[]
+  show: OpenChallenge
+}) {
+  return (
+    <section className="card challenge-announcements" aria-label="Приглашения в челленджи">
+      <h3>Общие челленджи</h3>
+      {entries.map((c) => (
+        <button className="split left" key={c.id} onClick={() => show(c.id)}>
+          <Icon name={c.plan.icon} />
+          <span className="grow">
+            <strong>{c.plan.title}</strong>
+            <small>{c.author.name}</small>
+          </span>
+          <ChevronRight size={18} />
+        </button>
+      ))}
+    </section>
+  )
+}
+
+export function PublishPreview({
+  draft,
+  today,
+  publish,
+  close,
+}: {
+  draft: LocalChallenge
+  today: string
+  publish: () => void
+  close: () => void
+}) {
+  return (
+    <div className="stack public-sheet">
+      <Conditions entry={draft} today={today} preview />
+      <p>
+        Все участники увидят ваше имя и эти условия в общих челленджах и на вашей странице. Подписчики
+        получат приглашение в ленте.
+      </p>
+      <p>
+        У каждого свой старт. Выполнение отмечают на честном слове. Условия закрепятся. Публикацию можно
+        будет убрать.
+      </p>
+      <button className="primary" onClick={publish}>
+        <Send size={18} />
+        Опубликовать для всех
+      </button>
+      <button className="text-button" onClick={close}>
+        Оставить черновиком
+      </button>
+    </div>
+  )
+}
+
+export function PublicDetails({
+  id,
+  state,
+  act,
+  open,
+  close,
+}: {
+  id: string
+  state: State
+  act: (action: Action) => void
+  open: (item: Item) => void
+  close: () => void
+}) {
+  const [confirm, ask] = useState(false)
+  const entry = state.publicChallenges.find((c) => c.id === id)
+  if (!entry)
+    return (
+      <div className="stack">
+        <p>Челлендж снят с публикации. Если вы вступили раньше, он остался в вашем плане.</p>
+        <button className="secondary" onClick={close}>
+          Понятно
+        </button>
+      </div>
+    )
+  const joined = state.items.find((i) => i.challenge === id)
+  const own = entry.author.id === state.space
+  if (confirm && own)
+    return (
+      <div className="stack public-sheet">
+        <h3>{entry.plan.title}</h3>
+        <p>
+          Челлендж исчезнет из поиска, ленты и профилей. Новые участники присоединиться не смогут. Те,
+          кто уже начал, сохранят свой план и отметки.
+        </p>
+        <button className="secondary" onClick={() => act({ type: 'withdrawPublic', id })}>
+          Подтвердить снятие
+        </button>
+        <button className="text-button" onClick={() => ask(false)}>
+          Отмена
+        </button>
+      </div>
+    )
+  return (
+    <div className="stack public-sheet">
+      <Conditions entry={entry} today={state.today} joined={joined} />
+      <div className="roster">
+        <strong>Автор · {entry.author.name}</strong>
+        <small>Участников · {entry.participants.length}</small>
+        {entry.participants.length > 0 && (
+          <ul aria-label="Участники">
+            {entry.participants.map((p) => (
+              <li key={p.id}>
+                {p.name}
+                <small>
+                  {p.id === state.space ? 'Вы' : p.id === 'personal' ? 'Владелец Mac' : shortId(p.id)}
+                </small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p>У каждого свой старт. Подтверждение на честном слове. Пропуски не отнимают очки.</p>
+      {joined ? (
+        <button className="primary" onClick={() => open(joined)}>
+          {joined.archived ? 'Открыть в архиве' : 'Мой результат'}
+        </button>
+      ) : (
+        <>
+          <p>Все увидят имя и номер профиля. Отметки и результат видите только вы.</p>
+          <button className="primary" onClick={() => act({ type: 'joinPublic', challenge: id })}>
+            Вступить и добавить в план
+          </button>
+        </>
+      )}
+      {own && (
+        <button className="text-button muted" onClick={() => ask(true)}>
+          Снять с публикации
+        </button>
+      )}
+    </div>
+  )
+}

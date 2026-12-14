@@ -58,7 +58,9 @@ export function Details({
   const rule = scheduleAt(item, date)
   const habit = item.kind === 'habit'
   const challenge =
-    catalog.find((c) => c.id === item.challenge) ?? state.challenges.find((c) => c.id === item.challenge)
+    item.sharedChallenge ??
+    catalog.find((c) => c.id === item.challenge) ??
+    state.challenges.find((c) => c.id === item.challenge)
   const canMark =
     !item.archived &&
     date <= today &&
@@ -75,6 +77,15 @@ export function Details({
         <Points value={entry?.points ?? rule.points} />
       </div>
       {challenge?.description && <p className="conditions">{challenge.description}</p>}
+      {item.sharedChallenge && (
+        <small>
+          {item.sharedChallenge.closed
+            ? 'Челлендж снят с публикации. Ваш план и отметки сохранены.'
+            : item.archived
+              ? 'Вы вышли из челленджа. Ваше имя скрыто из списка участников.'
+              : 'Общий челлендж · Участие видно всем. Отметки видите только вы.'}
+        </small>
+      )}
       <div className="facts">
         <span>
           Сфера<b>{areas[entry?.area ?? rule.area]}</b>
@@ -157,6 +168,24 @@ export function Details({
         <button className="text-button" disabled={busy} onClick={share}>
           <Send size={17} /> Поделиться достижением
         </button>
+      )}
+      {item.sharedChallenge && (
+        <div className="participation">
+          <small>
+            {item.archived
+              ? item.sharedChallenge.closed
+                ? 'Можно продолжать в личном плане.'
+                : 'При возвращении ваше имя снова увидят в списке участников.'
+              : 'После выхода челлендж останется в архиве с отметками и очками.'}
+          </small>
+          <button className="text-button" disabled={busy} onClick={archive}>
+            {item.archived
+              ? item.sharedChallenge.closed
+                ? 'Вернуть в план'
+                : 'Вернуться в челлендж'
+              : 'Выйти из челленджа'}
+          </button>
+        </div>
       )}
       {!item.challenge && (
         <div className="split">

@@ -32,6 +32,8 @@ const people = [
 ]
 type Person = (typeof people)[number]
 const copiedHabit = 'Личная зарядка'
+const publicTitle = 'Пять минут на воздухе'
+const publicRules = 'Выйти из дома и немного пройтись.'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const tap = (p: Page, name: string) => button(p, name).tap()
 const errors: string[] = []
@@ -140,7 +142,7 @@ async function createPlan(p: Page, person: Person) {
   }
   await title.fill(person.challenge)
   await tap(p, 'Сохранить черновик')
-  await tap(p, 'Опубликовать')
+  await tap(p, 'Только себе')
   await p
     .getByRole('article')
     .filter({ hasText: person.challenge })
@@ -154,9 +156,10 @@ async function checkTotals(p: Page, count: number, score: number) {
   assert.equal(await p.getByText('Всего очков').locator('b').textContent(), String(score))
 }
 
-async function verify(p: Page, person: Person, owner: string, copied = false) {
+async function verify(p: Page, person: Person, owner: string, copied = false, joined = false) {
   const expected = [person.habit, person.task, person.challenge]
   if (copied) expected.push(copiedHabit)
+  if (joined) expected.push(publicTitle)
   const capture = async (screen: string) => {
     await p.evaluate(() => document.fonts.ready)
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -175,11 +178,12 @@ async function verify(p: Page, person: Person, owner: string, copied = false) {
   await tap(p, 'Челленджи')
   const completed = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Завершённые' }) })
   await completed.getByRole('heading', { name: person.challenge }).waitFor()
-  assert.equal(await completed.getByRole('button').count(), 1)
+  assert.equal(await completed.getByRole('button').count(), joined ? 2 : 1)
+  if (joined) await completed.getByRole('heading', { name: publicTitle }).waitFor()
   await completed.scrollIntoViewIfNeeded()
   await capture('complete')
   await tap(p, 'Прогресс')
-  await checkTotals(p, expected.length, person.score + (copied ? 3 : 0))
+  await checkTotals(p, expected.length, person.score + 3 * (Number(copied) + Number(joined)))
   const recent = p
     .locator('section')
     .filter({ has: p.getByRole('heading', { name: 'Последние отметки' }) })
@@ -356,10 +360,115 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     await tap(writer, 'Убрать запись')
     await post(writer).waitFor({ state: 'hidden' })
     assert.deepEqual(await refresh(reader), [])
-    await reader.getByText('У участника пока нет публикаций.').waitFor()
+    // The achievement is gone, the separate invitation on the author's page remains.
+    await post(reader).waitFor({ state: 'hidden' })
+    await reader
+      .getByRole('region', { name: 'Приглашения в челленджи' })
+      .getByText(publicTitle)
+      .waitFor()
     await tap(writer, 'Сегодня')
     await writer.getByRole('checkbox', { name: habit, checked: true }).waitFor()
   }
+}
+
+async function checkPublicChallenges([writer, reader]: Page[], returning: boolean) {
+  const card = (p: Page) => p.getByRole('article', { name: publicTitle })
+  const snap = async (p: Page, name: string) => {
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await p.screenshot({
+      path: 'test-results/acceptance-public-' + name + '-' + p.viewportSize()!.width + '.png',
+    })
+  }
+  const result = async () => {
+    await tap(reader, 'Челленджи')
+    await reader.getByRole('button', { name: new RegExp(publicTitle + '.*Посмотреть результат') }).tap()
+    await reader.getByRole('dialog').getByText(publicRules).waitFor()
+    await button(reader, 'Снять отметку').waitFor()
+    if (returning) await reader.getByText('Челлендж снят с публикации.', { exact: false }).waitFor()
+    await tap(reader, 'Закрыть')
+  }
+  await tap(writer, 'Челленджи')
+  if (!returning) {
+    await tap(writer, 'Создать челлендж')
+    await writer.getByLabel('Название').fill(publicTitle)
+    await writer.getByLabel('Условия').fill(publicRules)
+    await writer.getByLabel('Сколько раз').fill('1')
+    await tap(writer, 'Сохранить черновик')
+    await tap(writer, 'В сообщество')
+    await writer.getByRole('dialog').getByText(publicRules).waitFor()
+    await snap(writer, 'preview')
+    await tap(writer, 'Оставить черновиком')
+    await tap(reader, 'Челленджи')
+    await tap(reader, 'Общие')
+    await reader.getByText('Пока нет общих челленджей').waitFor()
+    assert.equal(await reader.getByText(publicTitle).count(), 0)
+    await tap(writer, 'В сообщество')
+    await tap(writer, 'Опубликовать для всех')
+    await card(writer).waitFor()
+    await tap(reader, 'Обновить челленджи')
+    await card(reader).waitFor()
+    const search = reader.getByLabel('Найти челлендж')
+    await search.fill(people[0].challenge)
+    await reader.getByText('Ничего не нашли').waitFor()
+    await search.fill(people[0].name.toUpperCase())
+    await card(reader).waitFor()
+    await search.fill('воздухе')
+    await card(reader).waitFor()
+    await snap(reader, 'search')
+    await tap(reader, 'Сообщество')
+    await reader
+      .getByRole('region', { name: 'Приглашения в челленджи' })
+      .getByRole('button', { name: new RegExp(publicTitle) })
+      .tap()
+    await reader.getByRole('dialog').getByText(publicRules).waitFor()
+    await snap(reader, 'join')
+    assert.equal(await button(reader, 'Снять с публикации').count(), 0)
+    await tap(reader, 'Вступить и добавить в план')
+    await reader.getByRole('checkbox', { name: publicTitle, checked: false }).tap()
+    await reader.getByRole('checkbox', { name: publicTitle, checked: true }).waitFor()
+    await result()
+    await tap(writer, 'Обновить челленджи')
+  } else {
+    await tap(writer, 'Общие')
+    await tap(reader, 'Челленджи')
+    await tap(reader, 'Общие')
+    await card(reader).getByText('Вы участвуете').waitFor()
+    await tap(reader, 'Условия и участники')
+    await button(reader, 'Мой результат').waitFor()
+    assert.equal(await button(reader, 'Вступить и добавить в план').count(), 0)
+    await snap(reader, 'member')
+    await tap(reader, 'Мой результат')
+    await tap(reader, 'Выйти из челленджа')
+    await card(reader).getByText('У вас в архиве').waitFor()
+    await tap(writer, 'Обновить челленджи')
+    await card(writer).getByText('Пока без участников').waitFor()
+    await tap(reader, 'Условия и участники')
+    await tap(reader, 'Открыть в архиве')
+    await tap(reader, 'Вернуться в челлендж')
+    await card(reader).getByText('Вы участвуете').waitFor()
+    await tap(writer, 'Обновить челленджи')
+  }
+  await card(writer).getByText('Участников · 1').waitFor()
+  await tap(writer, 'Условия и участники')
+  const dialog = writer.getByRole('dialog')
+  await dialog.getByRole('list', { name: 'Участники' }).getByText(people[1].name).waitFor()
+  assert.equal(await dialog.getByText('Выполнено 1 из 1').count(), 0)
+  assert.ok(
+    await button(writer, 'Снять с публикации').evaluate(
+      (el) => el.getBoundingClientRect().bottom <= innerHeight,
+    ),
+  )
+  await snap(writer, 'author')
+  if (returning) {
+    await tap(writer, 'Снять с публикации')
+    await tap(writer, 'Отмена')
+    await tap(writer, 'Снять с публикации')
+    await tap(writer, 'Подтвердить снятие')
+    await card(writer).waitFor({ state: 'hidden' })
+    await tap(reader, 'Обновить челленджи')
+    await card(reader).waitFor({ state: 'hidden' })
+    await result()
+  } else await tap(writer, 'Закрыть')
 }
 
 async function logout(p: Page) {
@@ -494,11 +603,12 @@ try {
       await scan(pair[i], ticket.link)
       if (!owners[i]) await createPlan(pair[i], person)
       owners[i] = ticket.owner
-      await verify(pair[i], person, ticket.owner)
+      await verify(pair[i], person, ticket.owner, false, pair !== phones && i === 1)
     }
     assert.notEqual(owners[0], owners[1])
     await checkConnections(pair, owners, pair !== phones)
     await checkSharing(pair, pair !== phones)
+    await checkPublicChallenges(pair, pair !== phones)
     const [signedOut, active] = pair
     await logout(signedOut)
     await loseMarkResponse(active, people[1])
@@ -518,7 +628,7 @@ try {
     })
     await tap(active, 'Повторить')
     await active.getByText('Уже сохранено', { exact: true }).waitFor()
-    await verify(active, people[1], owners[1], pair !== phones)
+    await verify(active, people[1], owners[1], pair !== phones, true)
     await signedOut.reload()
     await signedOut.getByRole('heading', { name: 'Вход по QR-коду' }).waitFor()
     assert.equal(await signedOut.locator('.shell, dialog').count(), 0)
@@ -533,7 +643,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, friendship, search, follows, achievement previews, feed, reactions, private habit copy, first mark, opt-in and withdrawal of consent, post removal, preserved 18 points, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, private and public challenges, first mark, author and participants, search, feed invitation, withdrawal, preserved 21 points, friendship, follows, achievement previews, reactions, private habit copy, opt-in and withdrawal of consent, post removal, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {

@@ -25,6 +25,7 @@ import {
   type StateResponse,
 } from '../shared/model.js'
 import { insert, type Database, type Query } from './db.js'
+import { publicChallenges } from './challenges.js'
 
 export class Invalid extends Error {}
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -72,7 +73,11 @@ const schema = z.discriminatedUnion('type', [
     count: z.number().int().positive(),
   }),
   z.object({ type: z.literal('draft'), spec, previous: z.object({ id, version }).optional() }),
-  z.object({ type: z.literal('publish'), id, version }),
+  z.strictObject({ type: z.literal('publish'), id, version }),
+  z.strictObject({ type: z.literal('publishPublic'), id, version }),
+  z.strictObject({ type: z.literal('withdrawPublic'), id }),
+  z.strictObject({ type: z.literal('joinPublic'), challenge: z.uuid().toLowerCase() }),
+  z.strictObject({ type: z.literal('setParticipation'), id, version, active: z.boolean() }),
   z.object({ type: z.literal('join'), challenge: text(60) }),
   z.object({ type: z.literal('rename'), name: text(32), previous: text(32) }),
 ])
@@ -82,12 +87,15 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     space,
   ])
   const items = await q<Item>(
-    `SELECT id, version, title, kind, icon, area, points, days, start_day::text AS date,
-    at_time AS time, challenge, target, archived,
+    `SELECT i.id, i.version, title, kind, icon, area, points, days, start_day::text AS date,
+    at_time AS time, challenge, i.target, archived,
+    CASE WHEN c.audience IN ('public','withdrawn') THEN
+      json_build_object('description',c.description,'closed',c.audience='withdrawn') END AS "sharedChallenge",
     CASE WHEN ins.post IS NOT NULL THEN
       json_build_object('post',ins.post,'shareStart',ins.share_start) END AS inspiration
-    FROM yd_items LEFT JOIN yd_inspirations ins ON ins.item=yd_items.id AND ins.member=yd_items.owner
-    WHERE owner=$1 ORDER BY seq`,
+    FROM yd_items i LEFT JOIN yd_inspirations ins ON ins.item=i.id AND ins.member=i.owner
+    LEFT JOIN yd_challenges c ON c.id::text=i.challenge
+    WHERE i.owner=$1 ORDER BY i.seq`,
     [space],
   )
   // Keep the per-item logs chronological. Reading the tail backwards gives
@@ -101,6 +109,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   const index = new Map(items.map((item) => [item.id, item]))
   for (const item of items) {
     if (!item.inspiration) delete item.inspiration
+    if (!item.sharedChallenge) delete item.sharedChallenge
     item.log = []
     item.previous = []
   }
@@ -122,10 +131,18 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   )
   for (const { item, ...rule } of history) index.get(item)!.previous.push(rule)
   const challenges = await q<LocalChallenge>(
-    'SELECT id, plan, description, target, published, version FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
+    'SELECT id, plan, description, target, published, audience, version FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
     [space],
   )
-  return { today, name, space, items, recent, challenges }
+  return {
+    today,
+    name,
+    space,
+    items,
+    recent,
+    challenges,
+    publicChallenges: space === 'demo' ? [] : await publicChallenges(q),
+  }
 }
 
 async function rememberSchedule(q: Query, item: Item, today: string) {
@@ -137,6 +154,12 @@ async function rememberSchedule(q: Query, item: Item, today: string) {
     SELECT id, $2, start_day, at_time, days, points, area, archived FROM yd_items WHERE id=$1`,
     [item.id, today],
   )
+}
+
+async function setArchived(q: Query, item: Item, archived: boolean, today: string) {
+  if (item.archived === archived) return
+  if (item.kind === 'habit') await rememberSchedule(q, item, today)
+  await q('UPDATE yd_items SET archived=$1, version=version+1 WHERE id=$2', [archived, item.id])
 }
 
 async function apply(q: Query, s: State, a: Action) {
@@ -191,18 +214,60 @@ async function apply(q: Query, s: State, a: Action) {
     if (!saved.length) throw new Invalid('Черновик уже изменён или опубликован. Откройте его заново.')
     return
   }
-  if (a.type === 'publish') {
+  if (a.type === 'publish' || a.type === 'publishPublic') {
+    const shared = a.type === 'publishPublic'
+    if (shared && s.space === 'demo') throw new Invalid('Для публикации откройте личный план.')
+    const draft = s.challenges.find((c) => c.id === a.id && !c.published && c.version === a.version)
+    if (!draft) throw new Invalid('Черновик изменился. Обновите список перед публикацией.')
+    // Share exactly the first available date from the preview, never a stale draft date.
+    const plan = startChallenge(draft.plan, s.today)
+    const first = firstDay(plan, plan.date)
+    if (shared && first > maxDate) throw new Invalid('Нет доступных дней для старта.')
     const published = await q(
-      `UPDATE yd_challenges SET published=true, version=version+1
+      `UPDATE yd_challenges SET published=true, audience=$4, version=version+1, plan=$5
       WHERE id=$1 AND owner=$2 AND version=$3 AND NOT published RETURNING id`,
-      [a.id, s.space, a.version],
+      [
+        a.id,
+        s.space,
+        a.version,
+        shared ? 'public' : 'private',
+        JSON.stringify(shared ? { ...plan, date: first } : draft.plan),
+      ],
     )
     if (!published.length) throw new Invalid('Черновик изменился. Обновите список перед публикацией.')
     return
   }
+  if (a.type === 'withdrawPublic') {
+    const removed = await q(
+      `UPDATE yd_challenges SET audience='withdrawn', version=version+1
+       WHERE id=$1 AND owner=$2 AND audience='public' RETURNING id`,
+      [a.id, s.space],
+    )
+    if (!removed.length) throw new Invalid('Снять с публикации можно только свой открытый челлендж.')
+    return
+  }
+  if (a.type === 'joinPublic') {
+    if (s.space === 'demo') throw new Invalid('Для участия откройте личный план.')
+    const existing = s.items.find((i) => i.challenge === a.challenge && i.sharedChallenge)
+    if (existing?.archived) throw new Invalid('Челлендж в архиве. Откройте его, чтобы вернуться.')
+    if (existing) return
+    // Lock the rules through insertion, so withdrawal and a late join cannot race.
+    const [c] = await q<Pick<LocalChallenge, 'id' | 'plan' | 'target'>>(
+      `SELECT id,plan,target FROM yd_challenges
+       WHERE id=$1 AND published AND audience='public' FOR SHARE`,
+      [a.challenge],
+    )
+    if (!c) throw new Invalid('Челлендж недоступен. Обновите список общих челленджей.')
+    const plan = startChallenge(c.plan, s.today)
+    if (firstDay(plan, plan.date) > maxDate) throw new Invalid('Нет доступных дней для старта.')
+    await insert(q, s.space, plan, c.id, c.target)
+    return
+  }
   if (a.type === 'join') {
     if (s.items.some((item) => item.challenge === a.challenge)) return
-    const custom = s.challenges.find((c) => c.id === a.challenge && c.published)
+    const custom = s.challenges.find(
+      (c) => c.id === a.challenge && c.published && c.audience === 'private',
+    )
     if (custom) {
       await insert(q, s.space, startChallenge(custom.plan, s.today), custom.id, custom.target)
       return
@@ -266,6 +331,13 @@ async function apply(q: Query, s: State, a: Action) {
     ])
     return { markDelta: rule.points }
   }
+  if (a.type === 'setParticipation') {
+    if (!i.sharedChallenge) throw new Invalid('Выберите общий челлендж.')
+    if (i.archived === !a.active) return
+    if (i.version !== a.version)
+      throw new Invalid('Участие изменилось. Обновите план и откройте челлендж заново.')
+    return setArchived(q, i, !a.active, s.today)
+  }
   if (i.challenge) throw new Invalid('Условия челленджа закреплены')
   if (a.type === 'moveToToday') {
     if (i.date !== a.date || !overdue(i, s.today))
@@ -274,12 +346,7 @@ async function apply(q: Query, s: State, a: Action) {
     await q('UPDATE yd_items SET start_day=$2, version=version+1 WHERE id=$1', [i.id, s.today])
     return
   }
-  if (a.type === 'archive') {
-    if (i.archived === a.archived) return
-    if (i.kind === 'habit') await rememberSchedule(q, i, s.today)
-    await q('UPDATE yd_items SET archived=$1, version=version+1 WHERE id=$2', [a.archived, i.id])
-    return
-  }
+  if (a.type === 'archive') return setArchived(q, i, a.archived, s.today)
   const p = a.plan
   // read() holds the profile lock until the edit and its schedule history commit.
   if (i.archived) throw new EditConflict('Дело уже в архиве. Сначала верните его в план.', s)

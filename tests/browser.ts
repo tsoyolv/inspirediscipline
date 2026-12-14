@@ -187,7 +187,7 @@ try {
     await tap('Сохранить черновик')
     await p.getByRole('heading', { name: title }).waitFor()
     await snap(p, 'draft-' + width)
-    await tap('Опубликовать')
+    await tap('Только себе')
     await p.getByRole('heading', { name: 'Мои публикации' }).waitFor()
     await p.reload()
     await p.getByRole('heading', { name: 'Сегодня' }).waitFor()

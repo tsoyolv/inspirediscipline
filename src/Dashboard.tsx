@@ -163,7 +163,7 @@ function Week({
 }
 
 function Active({ state, open, more }: Pick<Actions, 'state' | 'open'> & { more: () => void }) {
-  const active = state.items.filter((i) => i.challenge && !finished(i))
+  const active = state.items.filter((i) => i.challenge && !i.archived && !finished(i))
   return (
     <section className="card active">
       <div className="split">

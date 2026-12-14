@@ -174,6 +174,12 @@ export async function initialize(db: Database, today: string) {
       plan jsonb NOT NULL, description text NOT NULL, target int NOT NULL CHECK (target BETWEEN 1 AND 365),
       published boolean NOT NULL DEFAULT false, version int NOT NULL DEFAULT 1, seq bigserial
     )`)
+    // Older "published" records were locked to their original profile.
+    await q(`ALTER TABLE yd_challenges ADD COLUMN IF NOT EXISTS audience text NOT NULL
+      DEFAULT 'private' CHECK (audience IN ('private','public','withdrawn'))`)
+    await q(
+      'CREATE INDEX IF NOT EXISTS yd_challenge_roster ON yd_items (challenge) WHERE challenge IS NOT NULL',
+    )
     await q("INSERT INTO yd_profiles VALUES ('personal', 'Мой профиль') ON CONFLICT DO NOTHING")
     await q(`CREATE TABLE IF NOT EXISTS yd_members (
       owner text PRIMARY KEY REFERENCES yd_profiles CHECK (owner <> 'demo')

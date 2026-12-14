@@ -217,7 +217,7 @@ async function checkDrafts(
     const id = ids[width === 375 ? 4 : 6]
     const card = p.locator('#challenge-' + id)
     const edit = card.getByRole('button', { name: 'Изменить' })
-    const publish = card.getByRole('button', { name: 'Опубликовать' })
+    const publish = card.getByRole('button', { name: 'Только себе' })
     const join = card.getByRole('button', { name: 'Принять' })
     const bottom = async () => (await p.getByRole('status').boundingBox())!.y
     const visible = async (target: Locator) => {
@@ -436,7 +436,7 @@ async function checkAdditions(
       await tap(p, 'Челленджи')
       const title = 'Прогулки после обеда ' + width
       const article = p.getByRole('article').filter({ hasText: title })
-      await article.getByRole('button', { name: 'Опубликовать' }).tap()
+      await article.getByRole('button', { name: 'Только себе' }).tap()
       await article.getByRole('button', { name: 'Принять' }).tap()
       await shown(title)
       await checkTaskFilter(p, snap)

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, RefreshCw, Search, UsersRound } from 'lucide-react'
-import type { Account } from '../shared/model.js'
+import type { Account, PublicChallenge } from '../shared/model.js'
 import type { CommunityAction, CommunityState, Member } from '../shared/community.js'
 import { call, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
 import { Tabs } from './ui.js'
 import { Feed, type Ideas } from './Feed.js'
+import { ChallengeAnnouncements } from './PublicChallenges.js'
 import './community.css'
 
 const groups = {
@@ -144,6 +145,9 @@ function People({
 const sections = { feed: 'Лента', people: 'Люди', mine: 'Мои записи' }
 export function Community({
   space,
+  challenges,
+  showChallenge,
+  refreshChallenges,
   ideas,
   name,
   today,
@@ -152,6 +156,9 @@ export function Community({
   expired,
 }: {
   space: Account
+  challenges: PublicChallenge[]
+  showChallenge: (id: string) => void
+  refreshChallenges: () => void
   ideas: Ideas
   name: string
   today: string
@@ -165,6 +172,10 @@ export function Community({
   const [snapshot, setSnapshot] = useState<{ author?: Account; data: CommunityState }>()
   const data = snapshot?.author === author ? snapshot?.data : undefined
   const person = data?.people.find((p) => p.id === profile)
+  const following = new Set(data?.people.filter((p) => p.following).map((p) => p.id))
+  const announcements = challenges.filter((c) =>
+    author ? c.author.id === author : c.author.id === space || following.has(c.author.id),
+  )
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const sequence = useRef(0)
@@ -233,7 +244,10 @@ export function Community({
           className="round"
           disabled={busy}
           aria-label="Обновить сообщество"
-          onClick={() => update()}
+          onClick={() => {
+            update()
+            refreshChallenges()
+          }}
         >
           <RefreshCw size={17} />
         </button>
@@ -257,20 +271,27 @@ export function Community({
         </div>
       )}
       {data && (section !== 'people' || profile) && (
-        <Feed
-          key={author ?? 'feed'}
-          data={data}
-          ideas={ideas}
-          busy={busy}
-          change={update}
-          open={open}
-          space={space}
-          author={author}
-          name={name}
-          today={today}
-          habits={habits}
-          people={() => select('people')}
-        />
+        <>
+          {announcements.length > 0 && (
+            <ChallengeAnnouncements entries={announcements} show={showChallenge} />
+          )}
+          {(data.posts.length > 0 || !announcements.length) && (
+            <Feed
+              key={author ?? 'feed'}
+              data={data}
+              ideas={ideas}
+              busy={busy}
+              change={update}
+              open={open}
+              space={space}
+              author={author}
+              name={name}
+              today={today}
+              habits={habits}
+              people={() => select('people')}
+            />
+          )}
+        </>
       )}
       {!data && !error && <p role="status">Загружаем сообщество…</p>}
     </div>

@@ -1,0 +1,74 @@
+.challenges > .tabs button {
+  min-height: 42px;
+}
+.challenges .draft-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.challenges .draft-actions button {
+  flex: 1 1 7rem;
+  padding-inline: 8px;
+  font-size: 0.875rem;
+}
+.challenges .public-card,
+.sheet .public-sheet {
+  overflow-wrap: anywhere;
+  gap: 14px;
+}
+.public-card .conditions {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.roster-count {
+  font-size: 0.8125rem;
+  color: var(--primary);
+  margin-top: auto;
+}
+.roster {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--subtle);
+}
+.roster > small {
+  margin-top: 6px;
+}
+.roster ul {
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.roster li {
+  background: var(--paper);
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 0.875rem;
+  font-weight: 720;
+}
+.challenge-announcements button {
+  width: 100%;
+  padding-top: 14px;
+  gap: 12px;
+}
+.challenge-announcements small {
+  margin-top: 3px;
+}
+.participation {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.participation button {
+  min-height: 44px;
+}
+@media (max-height: 700px) {
+  .sheet .public-sheet {
+    gap: 10px;
+  }
+  .public-sheet .roster {
+    padding-block: 10px;
+  }
+}

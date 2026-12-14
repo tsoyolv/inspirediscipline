@@ -32,6 +32,7 @@ import {
 import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
+import { PublicDetails, PublishPreview } from './PublicChallenges.js'
 import { Community } from './Community.js'
 import type { Idea } from '../shared/community.js'
 import { SharePreview } from './Feed.js'
@@ -81,6 +82,8 @@ type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean; idea?: Idea }
   | { type: 'challenge'; draft?: LocalChallenge }
+  | { type: 'publishPublic'; draft: LocalChallenge; request: string }
+  | { type: 'publicDetails'; challenge: string }
   | { type: 'share'; snapshot: Item; request: string }
   | { type: 'detail'; id: string; date: string }
 type Failure = {
@@ -89,6 +92,27 @@ type Failure = {
   retry?: Write[]
   conflict?: boolean
   save?: boolean
+}
+
+function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
+  switch (modal.type) {
+    case 'publishPublic':
+      return 'Проверить публикацию'
+    case 'publicDetails':
+      return 'Общий челлендж'
+    case 'share':
+      return 'Предпросмотр записи'
+    case 'challenge':
+      return modal.draft ? 'Изменить черновик' : 'Новый челлендж'
+    case 'editor':
+      return item ? 'Изменить дело' : modal.idea ? 'Хочу так же' : 'Новое дело'
+    case 'phone':
+      return 'Открыть на телефоне'
+    case 'profile':
+      return space === 'demo' ? 'Демопрофиль' : 'Личный профиль'
+    case 'detail':
+      return item?.challenge ? 'Челлендж' : item?.kind === 'habit' ? 'Привычка' : 'Задача'
+  }
 }
 
 function confirmed(current: State, mark: Mark) {
@@ -109,6 +133,7 @@ function App({
   const [state, setState] = useState<State>()
   const [date, setDate] = useState(istanbulDate())
   const [page, setPage] = useState<Page>('day')
+  const [shared, setShared] = useState(false)
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
@@ -154,6 +179,8 @@ function App({
     setToast(undefined)
     if (page !== next) setFilter('all')
     setPage(next)
+    setShared(false)
+    if (next === 'community' && !updating.current) load()
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
   }
@@ -329,8 +356,12 @@ function App({
           token,
           write,
         })
-        if (a.type === 'archive' || (a.type === 'mark' && modal?.type === 'detail')) {
-          restoreListFocus.current = rememberListFocus(a.id, a.type)
+        if (
+          a.type === 'archive' ||
+          a.type === 'setParticipation' ||
+          (a.type === 'mark' && modal?.type === 'detail')
+        ) {
+          restoreListFocus.current = rememberListFocus(a.id, a.type === 'mark' ? 'mark' : 'archive')
         }
         showState(next)
         setModal(undefined)
@@ -421,11 +452,18 @@ function App({
     if (a.type === 'publish') {
       saved('Челлендж доступен в этом профиле', { kind: 'challenge', id: a.id, focus: true })
     }
+    if (a.type === 'publishPublic') {
+      setShared(true)
+      saved('Челлендж опубликован в сообществе', { kind: 'challenge', id: a.id, focus: true })
+    }
+    if (a.type === 'withdrawPublic') saved('Челлендж снят с публикации')
+    if (a.type === 'setParticipation')
+      saved(a.active ? 'Челлендж возвращён в план' : 'Челлендж перенесён в архив')
     if (a.type === 'shareAchievement') {
       navigate('community')
       saved('Достижение опубликовано')
     }
-    if (a.type === 'join') {
+    if (a.type === 'join' || a.type === 'joinPublic') {
       navigate('day')
       const joined = next.items.find((i) => i.challenge === a.challenge)
       if (joined) {
@@ -464,7 +502,8 @@ function App({
     open: (i: Item) => {
       let selectedDay = page === 'day' ? date : state.today
       if (i.kind === 'task') selectedDay = i.date
-      else if (page === 'challenges' && finished(i)) selectedDay = i.log.at(-1)!.date
+      else if ((page === 'challenges' || modal?.type === 'publicDetails') && finished(i))
+        selectedDay = i.log.at(-1)!.date
       setModal({ type: 'detail', id: i.id, date: selectedDay })
     },
     mark: (i: Item, d: string, keyboard: boolean) => {
@@ -556,30 +595,7 @@ function App({
   )
   const saveFailure = error?.save && alert
   const close = () => setModal(undefined)
-  const dialogTitle =
-    modal?.type === 'share'
-      ? 'Предпросмотр записи'
-      : modal?.type === 'challenge'
-        ? modal.draft
-          ? 'Изменить черновик'
-          : 'Новый челлендж'
-        : modal?.type === 'editor'
-          ? item
-            ? 'Изменить дело'
-            : modal.idea
-              ? 'Хочу так же'
-              : 'Новое дело'
-          : modal?.type === 'phone'
-            ? 'Открыть на телефоне'
-            : modal?.type === 'profile'
-              ? state.space === 'demo'
-                ? 'Демопрофиль'
-                : 'Личный профиль'
-              : item?.challenge
-                ? 'Челлендж'
-                : item?.kind === 'habit'
-                  ? 'Привычка'
-                  : 'Задача'
+  const showChallenge = (challenge: string) => setModal({ type: 'publicDetails', challenge })
   return (
     <div className="shell">
       <aside>
@@ -703,6 +719,11 @@ function App({
           <Challenges
             {...actions}
             act={act}
+            shared={shared}
+            selectShared={setShared}
+            refresh={() => load()}
+            show={showChallenge}
+            preview={(draft) => setModal({ type: 'publishPublic', draft, request: requestId() })}
             editDraft={(draft) => setModal({ type: 'challenge', draft })}
           />
         )}
@@ -713,6 +734,9 @@ function App({
             space={state.space}
             name={state.name}
             today={state.today}
+            challenges={state.publicChallenges}
+            showChallenge={showChallenge}
+            refreshChallenges={() => load()}
             token={token}
             expired={expired}
             ideas={{
@@ -736,7 +760,12 @@ function App({
         </div>
       )}
       {modal && (
-        <Sheet title={dialogTitle} busy={busy} close={close} key={modal.type + formKey}>
+        <Sheet
+          title={sheetTitle(modal, item, state.space)}
+          busy={busy}
+          close={close}
+          key={modal.type + formKey}
+        >
           {!saveFailure && alert}
           {modal.type === 'editor' && (
             <Editor
@@ -769,6 +798,28 @@ function App({
                   id,
                 )
               }
+            />
+          )}
+          {modal.type === 'publishPublic' && (
+            <PublishPreview
+              draft={modal.draft}
+              today={state.today}
+              close={close}
+              publish={() =>
+                act(
+                  { type: 'publishPublic', id: modal.draft.id, version: modal.draft.version },
+                  modal.request,
+                )
+              }
+            />
+          )}
+          {modal.type === 'publicDetails' && (
+            <PublicDetails
+              id={modal.challenge}
+              state={state}
+              act={act}
+              open={actions.open}
+              close={close}
             />
           )}
           {modal.type === 'profile' && (
@@ -807,7 +858,18 @@ function App({
               item={item}
               date={modal.date}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
-              archive={() => act({ type: 'archive', id: item.id, archived: !item.archived })}
+              archive={() =>
+                act(
+                  item.sharedChallenge
+                    ? {
+                        type: 'setParticipation',
+                        id: item.id,
+                        version: item.version,
+                        active: item.archived,
+                      }
+                    : { type: 'archive', id: item.id, archived: !item.archived },
+                )
+              }
               sharing={(shareStart) => act({ type: 'setStartSharing', id: item.id, shareStart })}
               share={() => setModal({ type: 'share', snapshot: item, request: requestId() })}
             />

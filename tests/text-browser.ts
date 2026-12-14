@@ -79,7 +79,7 @@ export async function checkText(
       const card = p.locator('article').filter({ hasText: title })
       assert.equal(await card.locator('.conditions').textContent(), description)
       await checkWidths(p)
-      await card.getByRole('button', { name: 'Опубликовать' }).tap()
+      await card.getByRole('button', { name: 'Только себе' }).tap()
       const join = card.getByRole('button', { name: 'Принять' })
       const action = (await join.boundingBox())!
       const notice = (await p.getByRole('status').boundingBox())!

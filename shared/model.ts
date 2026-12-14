@@ -65,6 +65,7 @@ export interface Item extends Plan {
   target: number
   archived: boolean
   inspiration?: Inspiration
+  sharedChallenge?: { description: string; closed: boolean }
   /** One entry per day, in ascending order as returned by the server. */
   log: Entry[]
   previous: PreviousSchedule[]
@@ -76,6 +77,7 @@ export interface State {
   items: Item[]
   recent: { id: string; title: string; date: string; points: Reward }[]
   challenges: LocalChallenge[]
+  publicChallenges: PublicChallenge[]
 }
 export class EditConflict extends Error {
   constructor(
@@ -101,7 +103,13 @@ export interface ChallengeSpec {
 export interface LocalChallenge extends ChallengeSpec {
   id: string
   published: boolean
+  audience: 'private' | 'public' | 'withdrawn'
   version: number
+}
+export interface PublicChallenge extends ChallengeSpec {
+  id: string
+  author: Profile
+  participants: Profile[]
 }
 export interface Challenge extends Pick<Plan, 'title' | 'area' | 'icon' | 'points'> {
   id: string
@@ -157,6 +165,10 @@ export type Action =
   | { type: 'shareAchievement'; id: string; version: number; count: number }
   | { type: 'draft'; spec: ChallengeSpec; previous?: Pick<LocalChallenge, 'id' | 'version'> }
   | { type: 'publish'; id: string; version: number }
+  | { type: 'publishPublic'; id: string; version: number }
+  | { type: 'withdrawPublic'; id: string }
+  | { type: 'joinPublic'; challenge: string }
+  | { type: 'setParticipation'; id: string; version: number; active: boolean }
   | { type: 'join'; challenge: string }
   | { type: 'rename'; name: string; previous: string }
 
