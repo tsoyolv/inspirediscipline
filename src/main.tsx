@@ -31,8 +31,8 @@ import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import { formatDay, Sheet } from './ui.js'
-import { initialSpace, local, rememberSpace } from './session.js'
-import { ConnectionError, request, requestId, type Write } from './api.js'
+import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
+import { ConnectionError, PhoneAccessError, request, requestId, type Write } from './api.js'
 import '@fontsource-variable/manrope'
 import './style.css'
 
@@ -46,7 +46,7 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind'] }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'detail'; id: string; date: string }
-type Failure = { message: string; refresh?: boolean; retry?: Write; conflict?: boolean }
+type Failure = { message: string; refresh?: 'load' | 'qr'; retry?: Write; conflict?: boolean }
 
 function App() {
   const [state, setState] = useState<State>()
@@ -131,7 +131,10 @@ function App() {
       }
     } catch (e) {
       if (sequence.current === id) {
-        const failure = { message: (e as Error).message, refresh: !switching }
+        const failure: Failure = {
+          message: (e as Error).message,
+          refresh: e instanceof PhoneAccessError ? 'qr' : switching ? undefined : 'load',
+        }
         setError((prev) => (prev && !prev.refresh && !switching ? prev : failure))
       }
     } finally {
@@ -140,30 +143,20 @@ function App() {
   }
   useEffect(() => {
     load()
-    // A phone can report visibility, focus and connectivity together on wake.
-    let frame = 0
-    const refresh = () => {
-      if (document.hidden || frame) return
-      frame = requestAnimationFrame(() => {
-        frame = 0
-        if (document.hidden) return
-        if (updating.current) pendingRefresh.current = true
-        else load()
-      })
+    const { refresh, stop } = watchForeground(() => {
+      if (updating.current) pendingRefresh.current = true
+      else load()
+    })
+    const reconnect = () => {
+      if (readPhoneLink()) refresh()
     }
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh()
-    }
+    window.addEventListener('hashchange', reconnect)
     if ('BroadcastChannel' in window) {
       changes.current = new BroadcastChannel('discipline-state')
       changes.current.onmessage = ({ data }) => {
         if (updating.current || data === space.current) refresh()
       }
     }
-    document.addEventListener('visibilitychange', refresh)
-    window.addEventListener('pageshow', restore)
-    window.addEventListener('focus', refresh)
-    window.addEventListener('online', refresh)
     // The usual poll covers suspended phones and slightly skewed device clocks.
     let midnight: number
     const scheduleMidnight = () => {
@@ -173,16 +166,11 @@ function App() {
       }, msToMidnight() + 150)
     }
     scheduleMidnight()
-    const timer = setInterval(refresh, 30000)
     return () => {
       changes.current?.close()
-      cancelAnimationFrame(frame)
-      clearInterval(timer)
+      stop()
       clearTimeout(midnight)
-      window.removeEventListener('pageshow', restore)
-      window.removeEventListener('focus', refresh)
-      window.removeEventListener('online', refresh)
-      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('hashchange', reconnect)
     }
   }, [])
   useEffect(() => {
@@ -250,7 +238,11 @@ function App() {
       }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
       setError({
-        message: (e as Error).message,
+        message:
+          e instanceof PhoneAccessError
+            ? e.message + ' После входа повторите действие.'
+            : (e as Error).message,
+        refresh: e instanceof PhoneAccessError ? 'qr' : undefined,
         retry: !form && e instanceof ConnectionError ? write : undefined,
       })
     } finally {
@@ -261,8 +253,9 @@ function App() {
     return (
       <div className="loading">
         <img src="/mark.svg" width={52} alt="" />
-        <h2>{error?.message || 'Дисциплина'}</h2>
-        {error && (
+        <h2>{error?.refresh === 'qr' ? 'Вход по QR-коду' : error?.message || 'Дисциплина'}</h2>
+        {error?.refresh === 'qr' && <p role="alert">{error.message}</p>}
+        {error?.refresh === 'load' && (
           <button className="primary" onClick={() => load()}>
             Повторить
           </button>

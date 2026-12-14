@@ -9,6 +9,7 @@ import { phoneKey } from './session.js'
 
 export type Write = { action: Action; id: string }
 export class ConnectionError extends Error {}
+export class PhoneAccessError extends Error {}
 
 export function requestId() {
   // randomUUID is unavailable on the phone's plain HTTP LAN connection.
@@ -48,6 +49,7 @@ export async function request(space: Space, write?: Write): Promise<StateRespons
     clearTimeout(timer)
   }
   if ('error' in result) {
+    if (response.status === 401) throw new PhoneAccessError(result.error)
     if (response.status === 409 && result.current) throw new EditConflict(result.error, result.current)
     throw new Error(result.error)
   }

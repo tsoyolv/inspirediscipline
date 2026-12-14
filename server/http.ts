@@ -66,7 +66,7 @@ export function createApp(
       if (route === '/api/state') {
         if (access.phone && req.headers.authorization !== 'Bearer ' + access.phone.key) {
           return json(401, {
-            error: 'Откройте свежий QR-код на Mac и снова наведите на него камеру телефона.',
+            error: 'На Mac нажмите «Открыть на телефоне» и отсканируйте новый QR-код.',
           })
         }
         if (req.method !== 'GET' && req.method !== 'POST')

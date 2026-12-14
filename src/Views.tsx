@@ -22,6 +22,7 @@ import {
 import { Bar, formatDay, Icon, Points, repeatLabel, useFieldError } from './ui.js'
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
+import { watchForeground } from './session.js'
 
 export function Details({
   state,
@@ -338,12 +339,28 @@ export function Profile({
 }
 
 export function Phone() {
-  const [links, setLinks] = useState<string[]>()
+  const [links, setLinks] = useState<string[] | null>()
   useEffect(() => {
-    fetch('/api/phone')
-      .then((r) => r.json())
-      .then(setLinks)
-      .catch(() => setLinks([]))
+    // The Mac may restart the server while this dialog is still open.
+    let active: AbortController | undefined
+    const load = async () => {
+      active?.abort()
+      active = new AbortController()
+      const { signal } = active
+      try {
+        const response = await fetch('/api/phone', { signal })
+        const codes = response.ok ? await response.json() : null
+        if (!signal.aborted) setLinks(codes)
+      } catch {
+        if (!signal.aborted) setLinks(null)
+      }
+    }
+    load()
+    const { stop } = watchForeground(load)
+    return () => {
+      stop()
+      active?.abort()
+    }
   }, [])
   return (
     <div className="stack">
@@ -354,7 +371,8 @@ export function Phone() {
           {links.length > 1 && <small>{new URL(link).hostname}</small>}
         </div>
       ))}
-      {!links && <p>Получаем код…</p>}
+      {links === undefined && <p>Получаем код…</p>}
+      {links === null && <p role="alert">Нет связи с сервером. Проверьте, запущен ли он на Mac.</p>}
       {links?.length === 0 && (
         <p role="alert">
           Нет доступного сетевого адреса. Подключите Mac к Wi-Fi и перезапустите сервер.
