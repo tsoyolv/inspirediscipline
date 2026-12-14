@@ -65,6 +65,17 @@ try {
     await button('Добавить').click()
     await p.getByRole('dialog').waitFor()
     await snap(p, 'form-' + width)
+    if (width === 1024) {
+      await button('Закрыть').click()
+      await button('Задачи').click()
+      await button('Добавить').click()
+      await p.getByLabel('Срок').waitFor()
+      await button('Закрыть').click()
+      await button('Мой профиль').click()
+      await button('Открыть личный план').click()
+      await p.getByRole('dialog').waitFor({ state: 'hidden' })
+      assert.equal(await button('Все').getAttribute('aria-pressed'), 'true')
+    }
     if (width !== 390) {
       await p.close()
       continue

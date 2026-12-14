@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import {
   ArrowRight,
   Check,
@@ -31,10 +31,15 @@ export interface Actions {
   busy: boolean
   open: (item: Item) => void
   mark: (item: Item, date: string) => void
-  add: (kind: 'task' | 'habit') => void
 }
-type Filter = 'all' | 'habit' | 'task'
 const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
+export type Filter = keyof typeof modes | 'archived'
+type ListProps<T extends Filter> = Actions & {
+  filter: T
+  setFilter: (value: T) => void
+  add: () => void
+}
+
 function planForDay(items: Item[], date: string) {
   const list = items.filter((i) => scheduled(i, date))
   let n = 0
@@ -198,18 +203,19 @@ export function Dashboard({
   mark,
   open,
   add,
+  filter,
+  setFilter,
   date,
   go,
   more,
   move,
-}: Actions & {
+}: ListProps<keyof typeof modes> & {
   date: string
   pending: { id: string; date: string }[]
   go: (d: string, rowId?: string) => void
   more: () => void
   move: (item: Item) => void
 }) {
-  const [filter, setFilter] = useState<Filter>('all')
   const { items, today } = state
   const timeFor = (item: Item) => scheduleAt(item, date).time || '24:00'
   const { list, n, points } = planForDay(items, date)
@@ -262,7 +268,7 @@ export function Dashboard({
                   ? 'Нет привычек на этот день'
                   : 'Нет задач на этот день'}
             </h3>
-            <button className="secondary" onClick={() => add(filter === 'task' ? 'task' : 'habit')}>
+            <button className="secondary" onClick={add}>
               {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}
             </button>
           </div>
@@ -296,8 +302,7 @@ export function Dashboard({
   )
 }
 
-export function Library({ state, open, add, busy }: Actions) {
-  const [filter, setFilter] = useState<Filter | 'archived'>('all')
+export function Library({ state, open, add, busy, filter, setFilter }: ListProps<Filter>) {
   const items = state.items.filter((i) =>
     filter === 'archived' ? i.archived : !i.archived && (filter === 'all' || i.kind === filter),
   )
@@ -312,8 +317,8 @@ export function Library({ state, open, add, busy }: Actions) {
           <Flame size={32} />
           <h3>{filter === 'archived' ? 'В архиве пусто' : 'Добавьте первое дело'}</h3>
           {filter !== 'archived' && (
-            <button className="secondary" onClick={() => add(filter === 'task' ? 'task' : 'habit')}>
-              Добавить
+            <button className="secondary" onClick={add}>
+              {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}
             </button>
           )}
         </div>

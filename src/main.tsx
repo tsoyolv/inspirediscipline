@@ -28,7 +28,7 @@ import {
   type Session,
   type State,
 } from '../shared/model.js'
-import { Dashboard, Library } from './Dashboard.js'
+import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
@@ -93,7 +93,7 @@ function App({
   const [page, setPage] = useState<Page>('day')
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
-  const [addedId, setAddedId] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
   const [error, setError] = useState<Failure>()
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<Notice>()
@@ -129,6 +129,7 @@ function App({
   function navigate(next: Page) {
     setError(undefined)
     setToast(undefined)
+    if (page !== next) setFilter('all')
     setPage(next)
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
@@ -193,6 +194,7 @@ function App({
         space.current = next
         rememberSpace(next)
         setModal(undefined)
+        setFilter('all')
         navigate('day')
       }
     } catch (e) {
@@ -335,9 +337,9 @@ function App({
     function saved(message: string, highlight?: Highlight) {
       setToast({ message: replayed ? 'Уже сохранено' : message, highlight })
     }
-    // Only new items reset the filter. Repeated edits can move the same row each time.
     if (a.type === 'create' || a.type === 'edit') {
-      if (createdId) setAddedId(createdId)
+      // Reveal a new item even when the user switched kinds in the editor.
+      if (a.type === 'create' && filter !== a.plan.kind) setFilter('all')
       const id = a.type === 'edit' ? a.id : createdId
       if (page === 'day') {
         const first = firstDay(a.plan, a.type === 'edit' && date < next.today ? next.today : date)
@@ -368,7 +370,6 @@ function App({
       navigate('day')
       const joined = next.items.find((i) => i.challenge === a.challenge)
       if (joined) {
-        setAddedId(joined.id)
         const first = firstDay(joined, next.today)
         if (first <= maxDate) setDate(first)
       }
@@ -404,9 +405,13 @@ function App({
       setModal({ type: 'detail', id: i.id, date: selectedDay })
     },
     mark: (i: Item, d: string) => act({ type: 'mark', id: i.id, date: d, done: !done(i, d) }),
-    add: (kind: Item['kind']) => setModal({ type: 'editor', kind }),
   }
-  const create = () => (page === 'challenges' ? setModal({ type: 'challenge' }) : actions.add('habit'))
+  const create = () =>
+    setModal(
+      page === 'challenges'
+        ? { type: 'challenge' }
+        : { type: 'editor', kind: filter === 'task' ? 'task' : 'habit' },
+    )
   const level = summary(state.items).level
   const selected = date === state.today
   const day = page === 'day'
@@ -587,8 +592,11 @@ function App({
         {!modal && alert}
         {day && (
           <Dashboard
-            key={state.space + addedId}
+            key={state.space}
             {...actions}
+            filter={filter === 'archived' ? 'all' : filter}
+            setFilter={setFilter}
+            add={create}
             pending={pending}
             date={date}
             go={selectDay}
@@ -596,7 +604,9 @@ function App({
             move={(i) => act({ type: 'moveToToday', id: i.id, date: i.date })}
           />
         )}
-        {page === 'items' && <Library key={state.space + addedId} {...actions} />}
+        {page === 'items' && (
+          <Library key={state.space} {...actions} filter={filter} setFilter={setFilter} add={create} />
+        )}
         {page === 'challenges' && (
           <Challenges
             {...actions}

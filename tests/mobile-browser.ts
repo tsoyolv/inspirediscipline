@@ -213,6 +213,48 @@ async function checkDrafts(
   console.log('OK: matching challenge IDs through editing, publishing, joining, completion and undo')
 }
 
+async function checkTaskFilter(p: Page, snap: (p: Page, name: string) => Promise<void>) {
+  const width = p.viewportSize()!.width
+  const future = width === 375 ? '2026-12-16' : '2026-12-17'
+  const tap = (name: string) => p.getByRole('button', { name, exact: true }).tap()
+  const selected = p.locator('main .tabs [aria-pressed=true]')
+  await p.getByLabel('Выбрать дату').fill(future)
+  for (const section of ['Сегодня', 'Мои дела']) {
+    if (section === 'Мои дела') await tap(section)
+    assert.equal(await selected.textContent(), 'Все')
+    await tap('Задачи')
+    const due = section === 'Сегодня' ? future : day
+    const title = 'Задача · ' + section + ' · ' + width
+    if (section === 'Сегодня') {
+      await tap('Добавить задачу')
+      assert.equal(await p.getByLabel('Срок').inputValue(), due)
+      await tap('Закрыть')
+    }
+    await tap('Добавить')
+    assert.equal(await p.locator('dialog .tabs [aria-pressed=true]').textContent(), 'Задача')
+    assert.equal(await p.getByLabel('Срок').inputValue(), due)
+    await tap('Привычка')
+    assert.equal(await p.getByLabel('Начало').inputValue(), due)
+    await tap('Закрыть')
+    assert.equal(await selected.textContent(), 'Задачи')
+    await tap('Добавить')
+    assert.equal(await p.getByLabel('Срок').inputValue(), due)
+    await p.getByLabel('Название').fill(title)
+    if (section === 'Сегодня') await snap(p, 'task-form-' + width)
+    await tap('Создать задачу')
+    await p.locator('.item[data-highlighted]').getByText(title, { exact: true }).waitFor()
+    assert.equal(await selected.textContent(), 'Задачи')
+    if (section === 'Сегодня') {
+      assert.equal(await p.getByLabel('Выбрать дату').inputValue(), future)
+      await snap(p, 'task-created-' + width)
+    }
+  }
+  await tap('Прогресс')
+  await tap('Добавить')
+  assert.equal(await p.getByLabel('Начало').inputValue(), day)
+  await tap('Закрыть')
+}
+
 async function checkAdditions(
   browser: Browser,
   url: string,
@@ -261,10 +303,12 @@ async function checkAdditions(
       for (const time of ['', '06:00']) {
         const name = (time ? 'Ранний подъём ' : 'Записать расходы ') + width
         await tap(p, 'Добавить')
+        if (!time) await tap(p, 'Привычка')
         await p.getByLabel('Название').fill(name)
         if (time) await p.getByLabel('Время', { exact: true }).fill(time)
         await tap(p, 'Создать привычку')
         await shown(name)
+        assert.equal(await p.locator('main .tabs [aria-pressed=true]').textContent(), 'Все')
         if (!time) await snap(p, 'added-day-' + width)
         // The second insertion sorts above the reader's visible rows.
         await other.getByRole('checkbox', { name }).waitFor()
@@ -293,6 +337,7 @@ async function checkAdditions(
       await tap(p, 'Мои дела')
       await tap(p, 'Архив')
       await tap(p, 'Добавить')
+      assert.equal(await p.getByLabel('Начало').inputValue(), day)
       await tap(p, 'Задача')
       const task = 'Получить заказ ' + width
       await p.getByLabel('Название').fill(task)
@@ -305,9 +350,12 @@ async function checkAdditions(
       await article.getByRole('button', { name: 'Опубликовать' }).tap()
       await article.getByRole('button', { name: 'Принять' }).tap()
       await shown(title)
+      await checkTaskFilter(p, snap)
     }
     assert.deepEqual(errors, [])
-    console.log('OK: new habits, tasks and challenges in view, stable scroll and filter in another tab')
+    console.log(
+      'OK: filtered creation, dates, new rows in view, stable scroll and filter in another tab',
+    )
   } finally {
     await context.close()
   }
