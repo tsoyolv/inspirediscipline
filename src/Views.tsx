@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Award, Check, LogOut, PencilLine, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, Award, Check, LogOut, PencilLine, Send, Zap } from 'lucide-react'
 import {
   areas,
   catalog,
@@ -41,11 +41,13 @@ export function Details({
   date,
   edit,
   archive,
+  share,
 }: Actions & {
   item: Item
   date: string
   edit: () => void
   archive: () => void
+  share: () => void
 }) {
   const { today } = state
   const entry = entryOn(item, date)
@@ -144,6 +146,11 @@ export function Details({
       )}
       {!canMark && !item.archived && !finished(item) && (
         <p>Откройте запланированный день в календаре, чтобы поставить отметку.</p>
+      )}
+      {state.space !== 'demo' && habit && !item.challenge && !item.archived && item.log.length > 0 && (
+        <button className="text-button" disabled={busy} onClick={share}>
+          <Send size={17} /> Поделиться достижением
+        </button>
       )}
       {!item.challenge && (
         <div className="split">

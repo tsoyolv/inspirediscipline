@@ -3,14 +3,141 @@ import assert from 'node:assert/strict'
 import { connect, initialize, insert } from '../server/db.js'
 import { AccessDenied, authorize, issue, login, revoke } from '../server/access.js'
 import { community } from '../server/community.js'
-import { Invalid } from '../server/service.js'
-import type { Invitation, Session } from '../shared/model.js'
+import { execute, Invalid } from '../server/service.js'
+import type { Invitation, Plan, Session } from '../shared/model.js'
 
 const today = '2026-12-15'
 const links = ['http://192.168.1.2:4317/']
 const code = (invite: Invitation) => ({ token: new URL(invite.links[0]).hash.slice(8) })
 const access = (user: Session) => authorize('Bearer ' + user.token, user.owner)
 const follow = (target: string, following = true) => ({ type: 'follow', target, following })
+
+const habit: Plan = {
+  title: 'Читать перед сном',
+  kind: 'habit',
+  icon: 'book',
+  area: 'learning',
+  points: 6,
+  date: '2026-12-13',
+  days: [1, 2, 7],
+  time: '23:45',
+}
+
+test('Предпросмотр привязан к своей привычке и числу выполнений. Чужие данные, задачи и демо закрыты', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const user = await login(db, code(await issue(db, links, { name: 'Лена' })))
+    const a = access(user)
+    const id = await db.transaction((q) => insert(q, user.owner, habit))
+    const share = { type: 'shareAchievement', id, version: 1, count: 1 }
+    await assert.rejects(execute(db, today, a, share), Invalid)
+    const mark = { type: 'mark', id, date: '2026-12-14', done: true }
+    await execute(db, today, a, mark)
+    await assert.rejects(execute(db, today, 'personal', share), Invalid)
+    await assert.rejects(execute(db, today, a, { ...share, title: 'Подложное название' }), Invalid)
+    await assert.rejects(execute(db, today, a, { ...share, count: 22 }), Invalid)
+    const demo = (await execute(db, today, 'demo')).items.find(
+      (item) => item.kind === 'habit' && item.log.length,
+    )!
+    await assert.rejects(
+      execute(db, today, 'demo', { ...share, id: demo.id, count: demo.log.length }),
+      Invalid,
+    )
+    const task = await db.transaction((q) => insert(q, user.owner, { ...habit, kind: 'task', days: [] }))
+    await execute(db, today, a, { ...mark, id: task, date: habit.date })
+    await assert.rejects(execute(db, today, a, { ...share, id: task }), Invalid)
+    const challenge = await db.transaction((q) => insert(q, user.owner, habit, 'test-challenge'))
+    await execute(db, today, a, { ...mark, id: challenge })
+    await assert.rejects(execute(db, today, a, { ...share, id: challenge }), Invalid)
+    await execute(db, today, a, {
+      type: 'edit',
+      id,
+      version: 1,
+      plan: { ...habit, title: 'Новое личное имя' },
+    })
+    await assert.rejects(execute(db, today, a, share), Invalid)
+    const viewed = await community(db, 'personal', undefined, user.owner)
+    assert.deepEqual(viewed.posts, [])
+    assert.ok(!JSON.stringify(viewed).includes(habit.title))
+    await execute(db, today, a, { type: 'archive', id, archived: true })
+    await assert.rejects(execute(db, today, a, { ...share, version: 3 }), Invalid)
+  } finally {
+    await db.close()
+  }
+})
+
+test('Запись отделена от личной истории, реакция одна, снятие записи защищено от повтора публикации', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const author = await login(db, code(await issue(db, links, { name: 'Лена' })))
+    const reader = await login(db, code(await issue(db, links, { name: 'Юра' })))
+    const a = access(author)
+    const b = access(reader)
+    const id = await db.transaction((q) => insert(q, author.owner, habit))
+    const mark = { type: 'mark', id, date: '2026-12-14', done: true }
+    await execute(db, today, a, mark)
+    const share = { type: 'shareAchievement', id, version: 1, count: 1 }
+    const key = 'c'.repeat(32)
+    await execute(db, today, a, share, key)
+    assert.equal((await execute(db, today, a, share, key)).replayed, true)
+    await assert.rejects(execute(db, today, a, share, 'd'.repeat(32)), Invalid)
+    await execute(db, today, a, {
+      type: 'edit',
+      id,
+      version: 1,
+      plan: { ...habit, title: 'Личная версия' },
+    })
+    await execute(db, today, a, { ...mark, date: today })
+    await initialize(db, today)
+    const own = (await community(db, a)).posts
+    const [post] = own
+    assert.notEqual(post.id, id)
+    assert.deepEqual(own, [
+      {
+        id: post.id,
+        author: author.owner,
+        title: habit.title,
+        icon: habit.icon,
+        published: today,
+        count: 1,
+        totals: { heart: 0, fire: 0, clap: 0, strong: 0 },
+        mine: null,
+      },
+    ])
+    assert.deepEqual((await community(db, 'personal')).posts, own)
+    assert.deepEqual((await community(db, b)).posts, [])
+    assert.deepEqual((await community(db, b, undefined, author.owner)).posts, own)
+    assert.deepEqual((await community(db, b, follow(author.owner))).posts, own)
+    const react = { type: 'react', post: post.id, reaction: 'heart' }
+    const withdraw = { type: 'withdraw', post: post.id }
+    await assert.rejects(community(db, a, react), Invalid)
+    await assert.rejects(community(db, b, { ...react, reaction: 'unexpected' }), Invalid)
+    await assert.rejects(community(db, b, withdraw), Invalid)
+    await community(db, b, react)
+    await community(db, b, react)
+    const mine = (await community(db, b, { ...react, reaction: 'strong' })).posts[0]
+    assert.equal(mine.mine, 'strong')
+    assert.deepEqual(mine.totals, { heart: 0, fire: 0, clap: 0, strong: 1 })
+    await community(db, 'personal', { ...react, reaction: 'strong' })
+    const received = (await community(db, a)).posts[0]
+    assert.equal(received.mine, null)
+    assert.equal(received.totals.strong, 2)
+    assert.ok(!JSON.stringify(received).includes(reader.owner))
+    assert.equal((await community(db, b, { ...react, reaction: null })).posts[0].totals.strong, 1)
+    assert.deepEqual((await community(db, b, follow(author.owner, false))).posts, [])
+    await community(db, a, withdraw)
+    await community(db, a, withdraw)
+    await execute(db, today, a, share, key)
+    assert.deepEqual((await community(db, b, undefined, author.owner)).posts, [])
+    assert.deepEqual(await db.transaction((q) => q('SELECT * FROM yd_reactions')), [])
+    await assert.rejects(community(db, b, react), Invalid)
+    assert.equal((await execute(db, today, a)).items[0].log.length, 2)
+  } finally {
+    await db.close()
+  }
+})
 
 test('Друзья появляются при активации. Повторный вход и обновление базы сохраняют отписку', async () => {
   const db = await connect('memory://')

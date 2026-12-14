@@ -33,6 +33,7 @@ import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Community } from './Community.js'
+import { SharePreview } from './Feed.js'
 import { Editor } from './Editor.js'
 import {
   focusMarkControl,
@@ -79,6 +80,7 @@ type Modal =
   | { type: 'profile' | 'phone' }
   | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean }
   | { type: 'challenge'; draft?: LocalChallenge }
+  | { type: 'share'; snapshot: Item; request: string }
   | { type: 'detail'; id: string; date: string }
 type Failure = {
   message: string
@@ -405,6 +407,10 @@ function App({
     if (a.type === 'publish') {
       saved('Челлендж доступен в этом профиле', { kind: 'challenge', id: a.id, focus: true })
     }
+    if (a.type === 'shareAchievement') {
+      navigate('community')
+      saved('Достижение опубликовано')
+    }
     if (a.type === 'join') {
       navigate('day')
       const joined = next.items.find((i) => i.challenge === a.challenge)
@@ -533,25 +539,27 @@ function App({
   const saveFailure = error?.save && alert
   const close = () => setModal(undefined)
   const dialogTitle =
-    modal?.type === 'challenge'
-      ? modal.draft
-        ? 'Изменить черновик'
-        : 'Новый челлендж'
-      : modal?.type === 'editor'
-        ? item
-          ? 'Изменить дело'
-          : 'Новое дело'
-        : modal?.type === 'phone'
-          ? 'Открыть на телефоне'
-          : modal?.type === 'profile'
-            ? state.space === 'demo'
-              ? 'Демопрофиль'
-              : 'Личный профиль'
-            : item?.challenge
-              ? 'Челлендж'
-              : item?.kind === 'habit'
-                ? 'Привычка'
-                : 'Задача'
+    modal?.type === 'share'
+      ? 'Предпросмотр записи'
+      : modal?.type === 'challenge'
+        ? modal.draft
+          ? 'Изменить черновик'
+          : 'Новый челлендж'
+        : modal?.type === 'editor'
+          ? item
+            ? 'Изменить дело'
+            : 'Новое дело'
+          : modal?.type === 'phone'
+            ? 'Открыть на телефоне'
+            : modal?.type === 'profile'
+              ? state.space === 'demo'
+                ? 'Демопрофиль'
+                : 'Личный профиль'
+              : item?.challenge
+                ? 'Челлендж'
+                : item?.kind === 'habit'
+                  ? 'Привычка'
+                  : 'Задача'
   return (
     <div className="shell">
       <aside>
@@ -680,7 +688,18 @@ function App({
         )}
         {page === 'stats' && <Stats state={state} />}
         {page === 'community' && state.space !== 'demo' && (
-          <Community key={state.space} space={state.space} token={token} expired={expired} />
+          <Community
+            key={state.space}
+            space={state.space}
+            name={state.name}
+            today={state.today}
+            token={token}
+            expired={expired}
+            habits={() => {
+              navigate('items')
+              setFilter('habit')
+            }}
+          />
         )}
       </main>
       {toast && (
@@ -734,6 +753,25 @@ function App({
             />
           )}
           {modal.type === 'phone' && <Phone />}
+          {modal.type === 'share' && state.space !== 'demo' && (
+            <SharePreview
+              space={state.space}
+              name={state.name}
+              item={modal.snapshot}
+              close={close}
+              publish={() =>
+                act(
+                  {
+                    type: 'shareAchievement',
+                    id: modal.snapshot.id,
+                    version: modal.snapshot.version,
+                    count: modal.snapshot.log.length,
+                  },
+                  modal.request,
+                )
+              }
+            />
+          )}
           {modal.type === 'detail' && item && (
             <Details
               {...actions}
@@ -741,6 +779,7 @@ function App({
               date={modal.date}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
               archive={() => act({ type: 'archive', id: item.id, archived: !item.archived })}
+              share={() => setModal({ type: 'share', snapshot: item, request: requestId() })}
             />
           )}
         </Sheet>

@@ -183,6 +183,19 @@ export async function initialize(db: Database, today: string) {
       PRIMARY KEY (follower,followed), CHECK (follower <> followed)
     )`)
     await q('CREATE INDEX IF NOT EXISTS yd_followers ON yd_follows (followed, follower)')
+    // The item reference is private. A post is an immutable snapshot, not a live join to a plan.
+    await q(`CREATE TABLE IF NOT EXISTS yd_posts (
+      id uuid PRIMARY KEY, author text NOT NULL REFERENCES yd_members,
+      item uuid NOT NULL REFERENCES yd_items, total int NOT NULL CHECK (total > 0),
+      title text NOT NULL, icon text NOT NULL, published date NOT NULL, seq bigserial,
+      UNIQUE (item,total)
+    )`)
+    await q('CREATE INDEX IF NOT EXISTS yd_posts_by_author ON yd_posts (author, seq DESC)')
+    await q(`CREATE TABLE IF NOT EXISTS yd_reactions (
+      post uuid NOT NULL REFERENCES yd_posts ON DELETE CASCADE,
+      member text NOT NULL REFERENCES yd_members, kind text NOT NULL,
+      PRIMARY KEY (post,member)
+    )`)
     await activateMember(q, 'personal')
     // Include people already signed in when the community feature was installed.
     const active = await q<{ owner: Account }>(

@@ -76,10 +76,10 @@
 .community-list article + article {
   border-top: 1px solid var(--line);
 }
-.community-list .grow {
-  flex-basis: 6rem;
+.community-list .post-author {
+  flex-basis: 9.5rem;
 }
-.community-list button {
+.community-list button:not(.post-author) {
   min-height: 44px;
   margin-left: auto;
   font-size: 0.8125rem;
@@ -88,4 +88,93 @@
 .community-list .community-status {
   color: var(--primary);
   font-weight: 720;
+}
+.community-nav .tabs {
+  background: #e8edea;
+}
+.community-nav .tabs button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+.community-nav .round {
+  width: 44px;
+  height: 44px;
+}
+.post-author,
+.achievement,
+.reactions,
+.reactions button,
+.reactions span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.post-author {
+  min-height: 44px;
+}
+.post-author .initial {
+  flex: none;
+}
+.card.post {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(14px, 4vw, 21px);
+}
+.post .initial {
+  width: 37px;
+  height: 37px;
+  font-size: 1rem;
+  background: var(--subtle);
+}
+.achievement {
+  padding: 18px 14px;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #eef9f4, #e1f4ec);
+  gap: 14px;
+}
+.achievement .icon {
+  background: var(--paper);
+}
+.achievement b {
+  display: block;
+  color: var(--primary);
+  margin-top: 3px;
+  font-size: 0.875rem;
+}
+.post-bottom,
+.post-confirm .split,
+.reactions {
+  flex-wrap: wrap;
+}
+.post-confirm p {
+  margin-bottom: 10px;
+}
+.post-bottom button {
+  min-height: 44px;
+}
+.reactions {
+  gap: 7px;
+}
+.reactions button,
+.reactions span {
+  gap: 6px;
+  font-size: 1.125rem;
+}
+.reactions button {
+  flex: 1;
+  justify-content: center;
+  min-width: 46px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+}
+.reactions button[aria-pressed='true'] {
+  background: var(--mint);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.reactions b {
+  font-size: 0.8125rem;
 }

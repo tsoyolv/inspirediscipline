@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search, UsersRound } from 'lucide-react'
+import { ArrowLeft, RefreshCw, Search, UsersRound } from 'lucide-react'
 import type { Account } from '../shared/model.js'
 import type { CommunityAction, CommunityState, Member } from '../shared/community.js'
 import { call, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
+import { Tabs } from './ui.js'
+import { Feed } from './Feed.js'
 import './community.css'
 
 const groups = {
@@ -19,14 +21,58 @@ function relationship(person: Member) {
   if (person.followsYou) return 'Подписан на вас'
 }
 
+type Changes = { busy: boolean; change: (action: CommunityAction) => void }
+
+function Person({
+  person,
+  open,
+  busy,
+  change,
+}: Changes & { person: Member; open?: (id: Account) => void }) {
+  const identity = (
+    <>
+      <span aria-hidden="true" className="initial">
+        {Array.from(person.name)[0]}
+      </span>
+      <span className="grow">
+        <strong>{person.name}</strong>
+        <small>{person.id === 'personal' ? 'Владелец Mac' : shortId(person.id)}</small>
+        {relationship(person) && <small className="community-status">{relationship(person)}</small>}
+      </span>
+    </>
+  )
+  return (
+    <article aria-label={person.name}>
+      {open ? (
+        <button
+          className="post-author grow left"
+          aria-label={'Записи · ' + person.name}
+          onClick={() => open(person.id)}
+        >
+          {identity}
+        </button>
+      ) : (
+        <div className="post-author grow">{identity}</div>
+      )}
+      <button
+        className={person.following ? 'secondary' : 'primary'}
+        disabled={busy}
+        onClick={() => change({ type: 'follow', target: person.id, following: !person.following })}
+      >
+        {person.following ? 'Отписаться' : 'Подписаться'}
+      </button>
+    </article>
+  )
+}
+
 function People({
   people,
   busy,
   change,
-}: {
+  open,
+}: Changes & {
   people: Member[]
-  busy: boolean
-  change: (action: CommunityAction) => void
+  open: (id: Account) => void
 }) {
   const [group, setGroup] = useState<keyof typeof groups>('Все')
   const [query, setQuery] = useState('')
@@ -73,27 +119,7 @@ function People({
       {matches.length ? (
         <div className="community-list">
           {matches.map((person) => (
-            <article key={person.id} aria-label={person.name}>
-              <span aria-hidden="true" className="initial">
-                {Array.from(person.name)[0]}
-              </span>
-              <div className="grow">
-                <strong>{person.name}</strong>
-                <small>{person.id === 'personal' ? 'Владелец Mac' : shortId(person.id)}</small>
-                {relationship(person) && (
-                  <small className="community-status">{relationship(person)}</small>
-                )}
-              </div>
-              <button
-                className={person.following ? 'secondary' : 'primary'}
-                disabled={busy}
-                onClick={() =>
-                  change({ type: 'follow', target: person.id, following: !person.following })
-                }
-              >
-                {person.following ? 'Отписаться' : 'Подписаться'}
-              </button>
-            </article>
+            <Person key={person.id} person={person} busy={busy} change={change} open={open} />
           ))}
         </div>
       ) : (
@@ -115,20 +141,38 @@ function People({
   )
 }
 
+const sections = { feed: 'Лента', people: 'Люди', mine: 'Мои записи' }
 export function Community({
   space,
+  name,
+  today,
+  habits,
   token,
   expired,
 }: {
   space: Account
+  name: string
+  today: string
+  habits: () => void
   token?: string
   expired?: () => void
 }) {
-  const [data, setData] = useState<CommunityState>()
+  const [section, select] = useState<keyof typeof sections>('feed')
+  const [profile, show] = useState<Account>()
+  const author = profile ?? (section === 'mine' ? space : undefined)
+  const [snapshot, setSnapshot] = useState<{ author?: Account; data: CommunityState }>()
+  const data = snapshot?.author === author ? snapshot?.data : undefined
+  const person = data?.people.find((p) => p.id === profile)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const sequence = useRef(0)
   const writing = useRef(false)
+
+  function open(id?: Account) {
+    if (busy) return
+    window.scrollTo({ top: 0 })
+    show(id)
+  }
 
   async function update(action?: CommunityAction) {
     if (writing.current) return
@@ -138,9 +182,10 @@ export function Community({
       setBusy(true)
     }
     try {
-      const state = await call<CommunityState>('community?space=' + space, action, token)
+      const path = 'community?space=' + space + (author ? '&author=' + encodeURIComponent(author) : '')
+      const state = await call<CommunityState>(path, action, token)
       if (sequence.current !== id) return
-      setData(state)
+      setSnapshot({ data: state, author })
       setError('')
     } catch (e) {
       if (sequence.current !== id) return
@@ -155,6 +200,7 @@ export function Community({
   }
   useEffect(() => {
     setBusy(false)
+    setError('')
     update()
     const watcher = watchForeground(() => update())
     return () => {
@@ -162,10 +208,34 @@ export function Community({
       writing.current = false
       watcher.stop()
     }
-  }, [space, token])
+  }, [space, token, author])
 
   return (
     <div className="stack">
+      <div className="split community-nav">
+        {profile ? (
+          <button className="text-button" disabled={busy} onClick={() => open()}>
+            <ArrowLeft size={17} />
+            Назад
+          </button>
+        ) : (
+          <Tabs
+            labels={sections}
+            value={section}
+            select={(next) => {
+              if (!busy) select(next)
+            }}
+          />
+        )}
+        <button
+          className="round"
+          disabled={busy}
+          aria-label="Обновить сообщество"
+          onClick={() => update()}
+        >
+          <RefreshCw size={17} />
+        </button>
+      </div>
       {error && (
         <div role="alert" className="alert">
           <span>{error}</span>
@@ -174,8 +244,32 @@ export function Community({
           </button>
         </div>
       )}
-      {data && <People people={data.people} busy={busy} change={update} />}
-      {!data && !error && <p role="status">Загружаем участников…</p>}
+      {person && (
+        <div className="community-list">
+          <Person person={person} busy={busy} change={update} />
+        </div>
+      )}
+      {snapshot && section === 'people' && (
+        <div hidden={!!profile}>
+          <People people={snapshot.data.people} busy={busy} change={update} open={open} />
+        </div>
+      )}
+      {data && (section !== 'people' || profile) && (
+        <Feed
+          key={author ?? 'feed'}
+          data={data}
+          busy={busy}
+          change={update}
+          open={open}
+          space={space}
+          author={author}
+          name={name}
+          today={today}
+          habits={habits}
+          people={() => select('people')}
+        />
+      )}
+      {!data && !error && <p role="status">Загружаем сообщество…</p>}
     </div>
   )
 }

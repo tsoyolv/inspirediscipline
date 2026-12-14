@@ -115,7 +115,7 @@ export function createApp(
         const input = req.method === 'POST' ? await body(req) : undefined
         if (route === '/api/community') {
           if (space === 'demo') throw new Invalid('Откройте личный план для доступа к сообществу.')
-          return json(200, await community(db, space, input))
+          return json(200, await community(db, space, input, url.searchParams.get('author')))
         }
         const result = await execute(db, date(), space, input, req.headers['idempotency-key'])
         // The validator includes the profile and server day, but not a single write's receipt.

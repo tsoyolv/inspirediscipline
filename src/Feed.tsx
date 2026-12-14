@@ -1,0 +1,225 @@
+import { useState } from 'react'
+import { Heart, Send, Sprout, Trash2 } from 'lucide-react'
+import type { Account, Item } from '../shared/model.js'
+import {
+  publicName,
+  reactionKeys,
+  reactions,
+  type Achievement,
+  type CommunityAction,
+  type CommunityState,
+  type Post,
+} from '../shared/community.js'
+import { formatPlanDate, Icon } from './ui.js'
+
+function Result({ value }: { value: Achievement }) {
+  const form = new Intl.PluralRules('ru').select(value.count)
+  const noun = form === 'one' ? 'выполнение' : form === 'few' ? 'выполнения' : 'выполнений'
+  return (
+    <div className="achievement">
+      <Icon name={value.icon} />
+      <div className="grow">
+        <h3>{value.title}</h3>
+        <b>
+          {value.count} {noun}
+        </b>
+      </div>
+    </div>
+  )
+}
+
+export function SharePreview({
+  space,
+  name,
+  item,
+  close,
+  publish,
+}: {
+  space: Account
+  name: string
+  item: Item
+  close: () => void
+  publish: () => void
+}) {
+  return (
+    <div className="stack">
+      <p>Все участники сообщества смогут увидеть эту запись. Подписчики увидят её в ленте.</p>
+      <article className="card post">
+        <strong className="grow">{publicName(space, name)}</strong>
+        <Result value={{ title: item.title, icon: item.icon, count: item.log.length }} />
+      </article>
+      <p>
+        Расписание и история останутся личными. Изменения привычки не обновят эту запись. Убрать её можно
+        в разделе «Мои записи».
+      </p>
+      <button className="primary" onClick={publish}>
+        <Send size={18} />
+        Опубликовать для всех
+      </button>
+      <button className="text-button muted" onClick={close}>
+        Оставить личным
+      </button>
+    </div>
+  )
+}
+
+function Support({
+  post,
+  own,
+  busy,
+  change,
+}: {
+  post: Post
+  own: boolean
+  busy: boolean
+  change: (action: CommunityAction) => void
+}) {
+  const [confirming, confirm] = useState(false)
+  if (own) {
+    if (confirming)
+      return (
+        <div className="post-confirm">
+          <p>Убрать запись и все реакции? Личная привычка и отметки сохранятся.</p>
+          <div className="split">
+            <button className="text-button muted" disabled={busy} onClick={() => confirm(false)}>
+              Отмена
+            </button>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => change({ type: 'withdraw', post: post.id })}
+            >
+              Убрать запись
+            </button>
+          </div>
+        </div>
+      )
+    const active = reactionKeys.filter((key) => post.totals[key] > 0)
+    return (
+      <div className="split post-bottom">
+        <div className="reactions" aria-live="polite">
+          {active.map((key) => (
+            <span key={key} aria-label={reactions[key][1] + ' ' + post.totals[key]}>
+              {reactions[key][0]} <b>{post.totals[key]}</b>
+            </span>
+          ))}
+          {!active.length && <small>Видно всем участникам</small>}
+        </div>
+        <button className="text-button muted" disabled={busy} onClick={() => confirm(true)}>
+          <Trash2 size={16} />
+          Убрать
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="reactions" role="group" aria-label="Поддержать автора">
+      {reactionKeys.map((key) => {
+        const [emoji, label] = reactions[key]
+        const selected = key === post.mine
+        return (
+          <button
+            key={key}
+            disabled={busy}
+            aria-label={label}
+            aria-pressed={selected}
+            title={label}
+            onClick={() => change({ type: 'react', post: post.id, reaction: selected ? null : key })}
+          >
+            {emoji}
+            {post.totals[key] > 0 && <b>{post.totals[key]}</b>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function Feed({
+  data,
+  space,
+  name,
+  today,
+  author,
+  busy,
+  change,
+  open,
+  habits,
+  people,
+}: {
+  data: CommunityState
+  space: Account
+  name: string
+  today: string
+  author?: Account
+  busy: boolean
+  change: (action: CommunityAction) => void
+  open: (id: Account) => void
+  habits: () => void
+  people: () => void
+}) {
+  if (!data.posts.length) {
+    if (author && author !== space) return <p>У участника пока нет публикаций.</p>
+    return (
+      <div className="card empty">
+        {author ? <Sprout size={34} /> : <Heart size={32} />}
+        <h2>{author ? 'Поделитесь первым достижением' : 'Здесь будут ваши успехи и успехи друзей'}</h2>
+        <p>
+          Откройте привычку с хотя бы одной отметкой и нажмите «Поделиться достижением». Вы сами
+          выбираете, что опубликовать.
+        </p>
+        <button className="secondary" onClick={habits}>
+          Мои привычки
+        </button>
+        {!author && (
+          <button className="text-button" onClick={people}>
+            Найти людей
+          </button>
+        )}
+      </div>
+    )
+  }
+  const names = new Map(data.people.map((person) => [person.id, person.name]))
+  names.set(space, publicName(space, name))
+  return (
+    <section className="stack" aria-label="Достижения">
+      {data.posts.map((post) => {
+        const own = post.author === space
+        const authorName = names.get(post.author) ?? 'Участник'
+        const heading = (
+          <>
+            <span className="initial" aria-hidden="true">
+              {Array.from(authorName)[0]}
+            </span>
+            <span className="grow">
+              <strong>{authorName}</strong>
+              {own && <small>Вы</small>}
+            </span>
+          </>
+        )
+        return (
+          <article className="card post" key={post.id} aria-label={post.title}>
+            <div className="split">
+              {author ? (
+                <div className="post-author grow">{heading}</div>
+              ) : (
+                <button
+                  className="post-author grow left"
+                  aria-label={'Записи · ' + authorName}
+                  onClick={() => open(post.author)}
+                >
+                  {heading}
+                </button>
+              )}
+              <small>
+                {post.published === today ? 'Сегодня' : formatPlanDate(post.published, today)}
+              </small>
+            </div>
+            <Result value={post} />
+            <Support post={post} own={own} busy={busy} change={change} />
+          </article>
+        )
+      })}
+    </section>
+  )
+}

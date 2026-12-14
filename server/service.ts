@@ -60,6 +60,12 @@ const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('moveToToday'), id, date }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
   z.object({ type: z.literal('mark'), id, date, done: z.boolean() }),
+  z.strictObject({
+    type: z.literal('shareAchievement'),
+    id,
+    version,
+    count: z.number().int().positive(),
+  }),
   z.object({ type: z.literal('draft'), spec, previous: z.object({ id, version }).optional() }),
   z.object({ type: z.literal('publish'), id, version }),
   z.object({ type: z.literal('join'), challenge: text(60) }),
@@ -182,6 +188,23 @@ async function apply(q: Query, s: State, a: Action) {
   }
   const i = s.items.find((item) => item.id === a.id)
   if (!i) throw new Invalid('Дело не найдено')
+  if (a.type === 'shareAchievement') {
+    if (s.space === 'demo' || i.kind !== 'habit' || i.challenge || i.archived)
+      throw new Invalid('Поделиться можно только результатом активной личной привычки.')
+    // Match exactly what the owner reviewed, even if another tab has edited the plan.
+    if (a.version !== i.version || a.count !== i.log.length)
+      throw new Invalid('Привычка изменилась. Откройте её заново и проверьте публикацию.')
+    const added = await q(
+      `INSERT INTO yd_posts (id,author,item,total,title,icon,published) VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (item,total) DO NOTHING RETURNING id`,
+      [randomUUID(), s.space, i.id, i.log.length, i.title, i.icon, s.today],
+    )
+    if (!added.length)
+      throw new Invalid(
+        'Этот результат уже опубликован. Его можно найти в сообществе в разделе «Мои записи».',
+      )
+    return
+  }
   if (a.type === 'mark') {
     if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
     const entry = entryOn(i, a.date)

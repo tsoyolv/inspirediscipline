@@ -148,6 +148,7 @@ export type Action =
   | { type: 'moveToToday'; id: string; date: string }
   | { type: 'archive'; id: string; archived: boolean }
   | { type: 'mark'; id: string; date: string; done: boolean }
+  | { type: 'shareAchievement'; id: string; version: number; count: number }
   | { type: 'draft'; spec: ChallengeSpec; previous?: Pick<LocalChallenge, 'id' | 'version'> }
   | { type: 'publish'; id: string; version: number }
   | { type: 'join'; challenge: string }

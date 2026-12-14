@@ -193,6 +193,7 @@ async function checkConnections(phones: Page[], owners: string[], returning: boo
   for (const [i, phone] of phones.entries()) {
     const other = people[1 - i]
     await tap(phone, 'Сообщество')
+    await tap(phone, 'Люди')
     const list = phone.getByRole('region', { name: 'Люди' })
     await list.getByText('Владелец Mac').waitFor()
     await list.getByText('Вы друзья').first().waitFor()
@@ -225,6 +226,85 @@ async function checkConnections(phones: Page[], owners: string[], returning: boo
     await phone.screenshot({
       path: 'test-results/acceptance-community-' + phone.viewportSize()!.width + '.png',
     })
+  }
+}
+
+async function checkSharing([writer, reader]: Page[], returning: boolean) {
+  const { habit, name, task, challenge } = people[0]
+  const post = (p: Page) => p.getByRole('article', { name: habit, exact: true })
+  const react = async (label: string, pressed = true) => {
+    await tap(reader, label)
+    await reader.getByRole('button', { name: label, pressed, exact: true }).waitFor()
+  }
+  const refresh = async (p: Page) => {
+    const response = p.waitForResponse(
+      (r) => r.url().includes('/api/community?') && r.request().method() === 'GET',
+    )
+    await tap(p, 'Обновить сообщество')
+    const json = await (await response).json()
+    for (const hidden of [task, challenge, '"time":', '"days":', '"log":', '"item":'])
+      assert.ok(!JSON.stringify(json).includes(hidden))
+    return json.posts
+  }
+  await tap(reader, 'Лента')
+  assert.deepEqual(await refresh(reader), [])
+  if (!returning) {
+    await tap(writer, 'Сегодня')
+    const preview = async () => {
+      await writer.locator('.item-open').filter({ hasText: habit }).tap()
+      await tap(writer, 'Поделиться достижением')
+      await writer.getByRole('dialog').getByText('1 выполнение', { exact: true }).waitFor()
+    }
+    await preview()
+    await writer.screenshot({ path: 'test-results/acceptance-preview.png' })
+    await tap(writer, 'Оставить личным')
+    assert.deepEqual(await refresh(reader), [])
+    await preview()
+    await tap(writer, 'Опубликовать для всех')
+    await post(writer).waitFor()
+    assert.equal((await refresh(reader)).length, 1)
+    await post(reader).waitFor()
+    assert.equal(await button(reader, 'Убрать').count(), 0)
+    await react('Поддерживаю')
+    await react('Браво')
+    assert.equal(await button(reader, 'Поддерживаю').getAttribute('aria-pressed'), 'false')
+    await react('Браво', false)
+    await react('Огонь')
+    await tap(reader, 'Записи · ' + name)
+    await tap(reader, 'Назад')
+    await post(reader).waitFor()
+    await refresh(writer)
+  } else {
+    // Both participants unfollowed each other after signing in on the opposite browsers.
+    // The voluntary publication still exists on its author's profile.
+    await tap(reader, 'Люди')
+    await tap(reader, 'Записи · ' + name)
+    await post(reader).waitFor()
+    await reader.getByRole('button', { name: 'Огонь', pressed: true }).waitFor()
+    await tap(writer, 'Мои записи')
+  }
+  await post(writer).getByLabel('Огонь 1').waitFor()
+  for (const p of [writer, reader]) {
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await p.screenshot({
+      path:
+        'test-results/acceptance-' +
+        (p === reader ? 'reader' : 'writer') +
+        '-' +
+        p.viewportSize()!.width +
+        '.png',
+    })
+  }
+  if (returning) {
+    await tap(writer, 'Убрать')
+    await tap(writer, 'Отмена')
+    await tap(writer, 'Убрать')
+    await tap(writer, 'Убрать запись')
+    await post(writer).waitFor({ state: 'hidden' })
+    assert.deepEqual(await refresh(reader), [])
+    await reader.getByText('У участника пока нет публикаций.').waitFor()
+    await tap(writer, 'Сегодня')
+    await writer.getByRole('checkbox', { name: habit, checked: true }).waitFor()
   }
 }
 
@@ -364,6 +444,7 @@ try {
     }
     assert.notEqual(owners[0], owners[1])
     await checkConnections(pair, owners, pair !== phones)
+    await checkSharing(pair, pair !== phones)
     const [signedOut, active] = pair
     await logout(signedOut)
     await loseMarkResponse(active, people[1])
@@ -398,7 +479,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, friendship, search and follows, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, friendship, search, follows, achievement previews, feed, reactions, withdrawal, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {
