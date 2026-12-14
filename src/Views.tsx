@@ -20,7 +20,7 @@ import {
   type Space,
   type State,
 } from '../shared/model.js'
-import { Bar, formatDay, Icon, Points, repeatLabel, useFieldError } from './ui.js'
+import { Bar, formatDay, formatPlanDate, Icon, Points, repeatLabel, useFieldError } from './ui.js'
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
 import { watchForeground } from './session.js'
@@ -69,7 +69,7 @@ export function Details({
         <span>
           {habit ? 'Расписание' : 'Срок'}
           <b>
-            {habit ? repeatLabel(rule.days) : formatDay(item.date)} {rule.time}
+            {habit ? repeatLabel(rule.days) : formatPlanDate(item.date, today)} {rule.time}
           </b>
         </span>
         {habit && (
@@ -104,13 +104,13 @@ export function Details({
           <div>
             <div className="split">
               <strong>История</strong>
-              <small>По {formatDay(from)}</small>
+              <small>По {formatPlanDate(from, today)}</small>
             </div>
             <div className="history">
               {days.map((d) => {
                 const status = done(item, d) ? 'yes' : scheduled(item, d) ? 'due' : 'off'
                 const description = { yes: 'выполнено', due: 'без отметки', off: 'вне плана' }[status]
-                const label = formatDay(d) + ', ' + description
+                const label = formatPlanDate(d, today) + ', ' + description
                 return (
                   <span key={d} role="img" className={status} title={label} aria-label={label}>
                     {Number(d.slice(-2))}
@@ -130,7 +130,7 @@ export function Details({
         >
           <Check size={19} />
           {checked ? 'Снять отметку' : 'Выполнить'}
-          {date !== today ? ' · ' + formatDay(date) : ''}
+          {date !== today ? ' · ' + formatPlanDate(date, today) : ''}
         </button>
       )}
       {!canMark && !item.archived && !finished(item) && (
@@ -231,7 +231,7 @@ export function Stats({ state }: { state: State }) {
             <span key={e.date + e.id}>
               <span className="grow">
                 {e.title}
-                <small>{formatDay(e.date)}</small>
+                <small>{formatPlanDate(e.date, state.today)}</small>
               </span>
               <Points value={e.points} />
             </span>

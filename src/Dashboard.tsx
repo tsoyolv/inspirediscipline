@@ -24,7 +24,7 @@ import {
   type Item,
   type State,
 } from '../shared/model.js'
-import { Bar, formatDay, Icon, ItemRow, percent, Tabs } from './ui.js'
+import { Bar, formatDay, formatPlanDate, Icon, ItemRow, percent, Tabs } from './ui.js'
 
 export interface Actions {
   state: State
@@ -157,8 +157,8 @@ function Week({
   )
 }
 
-function Active({ items, open, more }: { items: Item[]; open: (i: Item) => void; more: () => void }) {
-  const active = items.filter((i) => i.challenge && !finished(i))
+function Active({ state, open, more }: Pick<Actions, 'state' | 'open'> & { more: () => void }) {
+  const active = state.items.filter((i) => i.challenge && !finished(i))
   return (
     <section className="card active">
       <div className="split">
@@ -174,7 +174,7 @@ function Active({ items, open, more }: { items: Item[]; open: (i: Item) => void;
             <strong>{i.title}</strong>
             <span className="meta">
               {i.kind === 'task'
-                ? 'Задача · ' + formatDay(i.date)
+                ? 'Задача · ' + formatPlanDate(i.date, state.today)
                 : 'Выполнено ' + i.log.length + ' из ' + i.target}
             </span>
             <Bar n={i.log.length} total={i.target} />
@@ -205,7 +205,7 @@ export function Dashboard({
 }: Actions & {
   date: string
   pending: { id: string; date: string }[]
-  go: (d: string) => void
+  go: (d: string, rowId?: string) => void
   more: () => void
   move: (item: Item) => void
 }) {
@@ -272,16 +272,17 @@ export function Dashboard({
             <summary>Просроченные задачи · {late.length}</summary>
             {late.map((i) => (
               <div className="split" key={i.id}>
-                <button className="left grow" onClick={() => open(i)}>
+                <button id={'overdue-' + i.id} className="left grow" onClick={() => open(i)}>
                   {i.title}
                   <small>
-                    {formatDay(i.date)} {i.time}
+                    {formatPlanDate(i.date, today)} {i.time}
                   </small>
                 </button>
                 <button
                   className="text-button"
+                  aria-describedby={'overdue-' + i.id}
                   disabled={busy}
-                  onClick={() => (i.challenge ? go(i.date) : move(i))}
+                  onClick={() => (i.challenge ? go(i.date, i.id) : move(i))}
                 >
                   {i.challenge ? 'К дате' : 'На сегодня'}
                 </button>
@@ -290,7 +291,7 @@ export function Dashboard({
           </details>
         )}
       </section>
-      <Active items={items} open={open} more={more} />
+      <Active state={state} open={open} more={more} />
     </div>
   )
 }

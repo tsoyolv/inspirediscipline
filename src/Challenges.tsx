@@ -10,17 +10,13 @@ import {
   type Item,
   type LocalChallenge,
 } from '../shared/model.js'
-import { Bar, formatDay, Icon, Points, repeatLabel } from './ui.js'
+import { Bar, formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
 import type { Actions } from './Dashboard.js'
 
 function Conditions({ entry, today }: { entry: LocalChallenge; today: string }) {
   const plan = startChallenge(entry.plan, today)
   const first = firstDay(plan, today)
-  const date = formatDay(first, {
-    day: 'numeric',
-    month: 'long',
-    ...(first.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}),
-  })
+  const date = formatPlanDate(first, today)
   return (
     <>
       <div className="split">
@@ -91,7 +87,7 @@ export function Challenges({
               <div>
                 <p>
                   {i.kind === 'task'
-                    ? 'Задача · ' + formatDay(i.date)
+                    ? 'Задача · ' + formatPlanDate(i.date, state.today)
                     : 'Выполнено ' + i.log.length + ' из ' + i.target}
                 </p>
                 <Bar n={i.log.length} total={i.target} />

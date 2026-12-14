@@ -81,6 +81,10 @@ export async function checkText(
       await card.getByRole('button', { name: 'Опубликовать' }).tap()
       await card.getByRole('button', { name: 'Принять' }).tap()
       const row = p.locator('.item-open').filter({ hasText: title })
+      const check = (await p.getByRole('checkbox', { name: title }).boundingBox())!
+      const toast = (await p.getByRole('status').boundingBox())!
+      assert.ok(check.y >= 0 && check.y + check.height <= toast.y)
+      await snap(p, 'large-text-check-' + width)
       await row.tap()
       assert.equal(await p.locator('dialog .conditions').textContent(), description)
       await checkWidths(p)

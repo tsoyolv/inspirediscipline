@@ -53,7 +53,7 @@ async function checkAdditions(
       const other = tabs.find((tab) => tab !== p)!
       const width = p.viewportSize()!.width
       const shown = async (name: string) => {
-        const row = p.locator('.item[data-saved]').filter({ hasText: name })
+        const row = p.locator('.item[data-highlighted]').filter({ hasText: name })
         await row.waitFor()
         assert.equal(await row.locator('strong').textContent(), name)
         const bounds = (await row.boundingBox())!
@@ -79,7 +79,7 @@ async function checkAdditions(
         await other.getByRole('checkbox', { name }).waitFor()
         assert.ok(Math.abs((await anchor.boundingBox())!.y - start) < 1)
         assert.equal(await other.locator('.tabs [aria-pressed=true]').textContent(), 'Привычки')
-        assert.equal(await other.locator('[data-saved]').filter({ hasText: name }).count(), 0)
+        assert.equal(await other.locator('[data-highlighted]').filter({ hasText: name }).count(), 0)
       }
       // Move the reader's top row. Their unchanged neighbours should stay in place.
       await tap(p, 'Привычки')

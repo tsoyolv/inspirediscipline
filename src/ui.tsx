@@ -69,6 +69,12 @@ export const formatDay = (
   day: string,
   opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' },
 ) => new Date(day).toLocaleDateString('ru-RU', { ...opts, timeZone: 'UTC' })
+export const formatPlanDate = (day: string, today: string) =>
+  formatDay(day, {
+    day: 'numeric',
+    month: 'long',
+    year: day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+  })
 export const repeatLabel = (days: number[]) =>
   days.length === 7 ? 'Каждый день' : days.map((d) => weekdays[d - 1]).join(', ')
 export const percent = (n: number, total: number) =>
@@ -265,8 +271,8 @@ export function revealRow(id: string, restoreFocus = false) {
       block: bounds.height > bottom - top - 8 ? 'start' : 'center',
       inline: 'nearest',
     })
-  row.dataset.saved = ''
-  return () => row.removeAttribute('data-saved')
+  row.dataset.highlighted = ''
+  return () => row.removeAttribute('data-highlighted')
 }
 
 export function ItemRow({
@@ -325,7 +331,9 @@ export function ItemRow({
               </>
             ) : (
               <>
-                <span>{item.kind === 'task' ? formatDay(item.date) : repeatLabel(item.days)}</span>
+                <span>
+                  {item.kind === 'task' ? formatPlanDate(item.date, today) : repeatLabel(item.days)}
+                </span>
                 <span>
                   {item.archived ? 'В архиве' : finished(item) ? 'Цель достигнута' : areas[item.area]}
                 </span>

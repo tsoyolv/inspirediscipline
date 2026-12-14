@@ -2,9 +2,137 @@ import type { Browser, Page } from 'playwright-core'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
-import { connect, initialize } from '../server/db.js'
+import { connect, initialize, insert, type Database } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
+import { daily } from '../shared/model.js'
+
+async function checkDeadlines(
+  browser: Browser,
+  url: string,
+  db: Database,
+  today: string,
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const previous = '2025-12-13'
+  const recent = '2026-12-13'
+  const title = 'Подать заявку на участие в конференции разработчиков'
+  await db.transaction(async (q) => {
+    for (let n = 0; n < 32; n++) {
+      await insert(q, 'personal', {
+        title: 'Дело ' + (n + 1),
+        kind: 'habit',
+        date: previous,
+        time: n < 16 ? '06:00' : '',
+        area: 'health',
+        icon: 'walk',
+        days: daily,
+        points: 3,
+      })
+    }
+  })
+  // Two identical tasks a year apart. Opening one must never complete the other.
+  for (const date of [previous, recent]) {
+    const act = (body: unknown) => execute(db, date, 'personal', body)
+    const draft = (
+      await act({
+        type: 'draft',
+        spec: {
+          plan: {
+            title,
+            kind: 'task',
+            date,
+            time: '07:00',
+            area: 'work',
+            icon: 'work',
+            days: [],
+            points: 6,
+          },
+          description: '',
+          target: 1,
+        },
+      })
+    ).challenges[0]
+    await act({ type: 'publish', id: draft.id, version: draft.version })
+    await act({ type: 'join', challenge: draft.id })
+  }
+  for (const width of [375, 430]) {
+    const p = await browser.newPage({
+      viewport: { width, height: width === 375 ? 750 : 900 },
+      hasTouch: true,
+      isMobile: true,
+      locale: 'ru-RU',
+    })
+    p.setDefaultTimeout(5000)
+    const errors: string[] = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    const tap = (name: string) => p.getByRole('button', { name, exact: true }).tap()
+    const calendar = p.getByLabel('Выбрать дату')
+    const late = p.locator('.late .split')
+    try {
+      await p.goto(url)
+      await tap('Демо')
+      await tap('Открыть личный план')
+      await p.getByRole('checkbox', { name: 'Дело 32' }).waitFor()
+      await p.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-top', '47px')
+        document.documentElement.style.setProperty('--safe-bottom', '34px')
+      })
+      if (width === 430) await tap('Задачи')
+      await p.locator('.late summary').tap()
+      assert.equal(await late.count(), 2)
+      const task = late.filter({ hasText: '13 декабря 2025' })
+      const jump = task.getByRole('button', { name: 'К дате' })
+      const deadline = (await task.locator('small').boundingBox())!
+      const action = (await jump.boundingBox())!
+      assert.ok(Math.abs(deadline.y + deadline.height - action.y - action.height) < 1)
+      if (width === 375) await jump.tap()
+      else await jump.press('Enter')
+      const row = p.locator('.item[data-highlighted]').filter({ hasText: title })
+      await row.waitFor()
+      assert.equal(await calendar.inputValue(), previous)
+      const notice = p.getByRole('status').filter({ hasText: 'План на 13 декабря 2025' })
+      const bounds = (await row.boundingBox())!
+      assert.ok(bounds.y >= 47 && bounds.y + bounds.height <= (await notice.boundingBox())!.y)
+      if (width === 430) {
+        assert.ok(await row.locator('.item-open').evaluate((el) => el === document.activeElement))
+        assert.equal(await p.locator('.tabs [aria-pressed=true]').textContent(), 'Задачи')
+        assert.equal(await p.evaluate(() => scrollY), 0)
+      }
+      await snap(p, 'deadline-' + width)
+      await row.getByRole('checkbox').tap()
+      await p.getByRole('checkbox', { name: title, checked: true }).waitFor()
+      const current = await execute(db, today, 'personal')
+      assert.deepEqual(
+        current.items.filter((i) => i.challenge).map((i) => [i.date, i.log.map((e) => e.date)]),
+        [
+          [previous, [previous]],
+          [recent, []],
+        ],
+      )
+      await p.locator('nav').getByRole('button', { name: 'Сегодня' }).tap()
+      assert.equal(await calendar.inputValue(), today)
+      assert.equal(await p.locator('.earned').textContent(), '0 за день')
+      await p.locator('.late summary').tap()
+      assert.equal(await late.count(), 1)
+      assert.equal(await late.locator('small').textContent(), '13 декабря 07:00')
+      await tap('Прогресс')
+      await p.locator('.stats .grow small').filter({ hasText: '13 декабря 2025' }).waitFor()
+      await tap('Челленджи')
+      const completed = p
+        .locator('.challenges section')
+        .filter({ has: p.getByRole('heading', { name: 'Завершённые' }) })
+      await completed.getByRole('button').filter({ hasText: '13 декабря 2025' }).tap()
+      await p.getByRole('button', { name: /Снять отметку · 13 декабря 2025/ }).tap()
+      await p.getByRole('dialog').waitFor({ state: 'hidden' })
+      assert.equal((await execute(db, today, 'personal')).recent.length, 0)
+      assert.deepEqual(errors, [])
+    } finally {
+      await p.close()
+    }
+  }
+  console.log('OK: overdue challenge jump, matching dates across years, mark, today and undo')
+}
 
 export async function checkSchedule(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   let day = '2026-12-13'
@@ -128,6 +256,7 @@ export async function checkSchedule(browser: Browser, snap: (p: Page, name: stri
       await p.close()
     }
     assert.deepEqual(errors, [])
+    await checkDeadlines(browser, url, db, day, snap)
     console.log(
       'OK: Istanbul midnight, open details, selected day, overdue tasks, old deadlines and schedules',
     )

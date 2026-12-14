@@ -30,7 +30,7 @@ import { Dashboard, Library } from './Dashboard.js'
 import { Details, Phone, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
-import { formatDay, revealRow, Sheet, visibleRow } from './ui.js'
+import { formatDay, formatPlanDate, revealRow, Sheet, visibleRow } from './ui.js'
 import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
 import {
   ConnectionError,
@@ -96,9 +96,24 @@ function App() {
   }
   function navigate(next: Page) {
     setError(undefined)
+    setToast(undefined)
     setPage(next)
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
+  }
+  function selectDay(next: string, rowId?: string) {
+    // Keep the new day's heading visible when the requested task fits on the first screen.
+    if (rowId) window.scrollTo({ top: 0 })
+    setDate(next)
+    setToast(
+      rowId
+        ? {
+            message: 'План на ' + formatPlanDate(next, lastDay.current),
+            rowId,
+            restoreFocus: true,
+          }
+        : undefined,
+    )
   }
   function showState(current: Snapshot, switching = false) {
     snapshot.current = current
@@ -495,12 +510,12 @@ function App() {
                     max={maxDate}
                     value={date}
                     onChange={(e) => {
-                      if (e.target.value && e.target.validity.valid) setDate(e.target.value)
+                      if (e.target.value && e.target.validity.valid) selectDay(e.target.value)
                     }}
                   />
                 </label>
                 {!selected && (
-                  <button className="text-button" onClick={() => setDate(state.today)}>
+                  <button className="text-button" onClick={() => selectDay(state.today)}>
                     Сегодня
                   </button>
                 )}
@@ -531,7 +546,7 @@ function App() {
             {...actions}
             pending={pending}
             date={date}
-            go={setDate}
+            go={selectDay}
             more={() => navigate('challenges')}
             move={(i) => act({ type: 'moveToToday', id: i.id, date: i.date })}
           />
