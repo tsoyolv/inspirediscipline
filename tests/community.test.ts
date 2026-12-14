@@ -4,7 +4,7 @@ import { connect, initialize, insert } from '../server/db.js'
 import { AccessDenied, authorize, issue, login, revoke } from '../server/access.js'
 import { community } from '../server/community.js'
 import { execute, Invalid } from '../server/service.js'
-import type { Invitation, Plan, Session } from '../shared/model.js'
+import { EditConflict, type Invitation, type Plan, type Session } from '../shared/model.js'
 
 const today = '2026-12-15'
 const links = ['http://192.168.1.2:4317/']
@@ -104,6 +104,7 @@ test('Запись отделена от личной истории, реакц
         count: 1,
         totals: { heart: 0, fire: 0, clap: 0, strong: 0 },
         mine: null,
+        starts: null,
       },
     ])
     assert.deepEqual((await community(db, 'personal')).posts, own)
@@ -134,6 +135,95 @@ test('Запись отделена от личной истории, реакц
     assert.deepEqual(await db.transaction((q) => q('SELECT * FROM yd_reactions')), [])
     await assert.rejects(community(db, b, react), Invalid)
     assert.equal((await execute(db, today, a)).items[0].log.length, 2)
+  } finally {
+    await db.close()
+  }
+})
+
+test('Хочу так же. Только согласие и реальная отметка учитываются один раз и только у автора', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const author = await login(db, code(await issue(db, links, { name: 'Лена' })))
+    const reader = await login(db, code(await issue(db, links, { name: 'Ира' })))
+    const a = access(author)
+    const b = access(reader)
+    const id = await db.transaction((q) => insert(q, author.owner, habit))
+    const mark = { type: 'mark', id, date: today, done: true }
+    await execute(db, today, a, mark)
+    await execute(db, today, a, { type: 'shareAchievement', id, version: 1, count: 1 })
+    const [post] = (await community(db, a)).posts
+    const check = async (starts: number | null) => {
+      assert.deepEqual((await community(db, a)).posts, [{ ...post, starts }])
+      assert.deepEqual((await community(db, b, undefined, author.owner)).posts, [post])
+      assert.deepEqual((await community(db, 'personal')).posts, [post])
+    }
+    const source = { post: post.id, shareStart: false }
+    const plan = { ...habit, title: 'Закрытый план', time: '10:25', days: [1, 2], points: 3 }
+    const create = { type: 'create', plan, source }
+    const key = 'f'.repeat(32)
+    await assert.rejects(execute(db, today, a, create), Invalid)
+    await assert.rejects(execute(db, today, 'demo', create), Invalid)
+    await assert.rejects(
+      execute(db, today, b, { ...create, plan: { ...plan, kind: 'task', days: [] } }),
+      Invalid,
+    )
+    await assert.rejects(execute(db, today, b, { ...create, source: { post: post.id } }), Invalid)
+    const created = await execute(db, today, b, create, key)
+    const copy = created.items[0]
+    assert.equal(copy.id, created.createdId)
+    assert.notEqual(copy.id, id)
+    assert.deepEqual(copy.inspiration, source)
+    assert.deepEqual(copy.log, [])
+    assert.equal(copy.challenge, null)
+    assert.equal(copy.title, plan.title)
+    assert.equal(copy.time, plan.time)
+    assert.equal((await execute(db, today, b, create, key)).createdId, copy.id)
+    await assert.rejects(
+      execute(db, today, b, { ...create, source: { ...source, post: post.id.toUpperCase() } }),
+      EditConflict,
+    )
+    const toggle = { type: 'setStartSharing', id: copy.id, shareStart: true }
+    await assert.rejects(execute(db, today, a, toggle), Invalid)
+    await assert.rejects(execute(db, today, a, { ...toggle, id }), Invalid)
+    const first = { ...mark, id: copy.id }
+    assert.equal((await execute(db, today, b, first)).markDelta, 3)
+    await check(null)
+    await execute(db, today, b, toggle)
+    await check(1)
+    await execute(db, today, b, { ...first, done: false })
+    await check(null)
+    await execute(db, today, b, first)
+    await execute(db, today, b, { ...first, date: '2026-12-14' })
+    await execute(db, today, b, {
+      type: 'edit',
+      id: copy.id,
+      version: 1,
+      plan: { ...plan, title: 'Своё название' },
+    })
+    await initialize(db, today)
+    await check(1)
+    const optedIn = { ...create, source: { ...source, shareStart: true } }
+    const other = await execute(db, today, 'personal', optedIn)
+    await check(1)
+    await execute(db, today, 'personal', { ...mark, id: other.createdId })
+    await check(2)
+    await execute(db, today, b, { type: 'archive', id: copy.id, archived: true })
+    await execute(db, today, b, { ...toggle, shareStart: false })
+    await check(1)
+    await community(db, a, { type: 'withdraw', post: post.id })
+    const after = await execute(db, today, b, create, key)
+    assert.equal(after.replayed, true)
+    assert.equal(after.items.length, 1)
+    assert.equal(after.items[0].inspiration, undefined)
+    assert.equal(after.items[0].title, 'Своё название')
+    assert.equal(after.items[0].log.length, 2)
+    assert.equal((await execute(db, today, a)).items[0].title, habit.title)
+    await assert.rejects(execute(db, today, b, toggle), Invalid)
+    // A form already open at the moment of withdrawal can still save privately.
+    const late = await execute(db, today, b, optedIn)
+    assert.equal(late.items[1].inspiration, undefined)
+    assert.deepEqual(await db.transaction((q) => q('SELECT * FROM yd_inspirations')), [])
   } finally {
     await db.close()
   }

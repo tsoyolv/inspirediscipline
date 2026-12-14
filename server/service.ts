@@ -55,7 +55,12 @@ const spec = z
   })
   .refine((c) => c.plan.kind === 'habit' || c.target === 1)
 const schema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('create'), plan }),
+  z.object({
+    type: z.literal('create'),
+    plan,
+    source: z.strictObject({ post: z.uuid().toLowerCase(), shareStart: z.boolean() }).optional(),
+  }),
+  z.strictObject({ type: z.literal('setStartSharing'), id, shareStart: z.boolean() }),
   z.object({ type: z.literal('edit'), id, version, plan }),
   z.object({ type: z.literal('moveToToday'), id, date }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
@@ -78,7 +83,11 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   ])
   const items = await q<Item>(
     `SELECT id, version, title, kind, icon, area, points, days, start_day::text AS date,
-    at_time AS time, challenge, target, archived FROM yd_items WHERE owner=$1 ORDER BY seq`,
+    at_time AS time, challenge, target, archived,
+    CASE WHEN ins.post IS NOT NULL THEN
+      json_build_object('post',ins.post,'shareStart',ins.share_start) END AS inspiration
+    FROM yd_items LEFT JOIN yd_inspirations ins ON ins.item=yd_items.id AND ins.member=yd_items.owner
+    WHERE owner=$1 ORDER BY seq`,
     [space],
   )
   // Keep the per-item logs chronological. Reading the tail backwards gives
@@ -91,6 +100,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   )
   const index = new Map(items.map((item) => [item.id, item]))
   for (const item of items) {
+    if (!item.inspiration) delete item.inspiration
     item.log = []
     item.previous = []
   }
@@ -136,7 +146,29 @@ async function apply(q: Query, s: State, a: Action) {
     return
   }
   if (a.type === 'create') {
-    return { createdId: await insert(q, s.space, a.plan) }
+    const source = a.source
+    if (!source) return { createdId: await insert(q, s.space, a.plan) }
+    if (s.space === 'demo' || a.plan.kind !== 'habit')
+      throw new Invalid('По примеру участника можно создать личную привычку.')
+    const [post] = await q<{ author: string }>('SELECT author FROM yd_posts WHERE id=$1 FOR SHARE', [
+      source.post,
+    ])
+    if (post?.author === s.space) throw new Invalid('Выберите запись другого участника.')
+    if (s.items.some((i) => i.inspiration?.post === source.post))
+      throw new EditConflict(
+        'У вас уже есть привычка по этой записи. Закройте форму и откройте её из ленты.',
+        s,
+      )
+    const createdId = await insert(q, s.space, a.plan)
+    // The author may have withdrawn their post while the reader was editing.
+    if (post)
+      await q('INSERT INTO yd_inspirations (item,post,member,share_start) VALUES ($1,$2,$3,$4)', [
+        createdId,
+        source.post,
+        s.space,
+        source.shareStart,
+      ])
+    return { createdId }
   }
   if (a.type === 'draft') {
     const { plan, description, target } = a.spec
@@ -188,6 +220,14 @@ async function apply(q: Query, s: State, a: Action) {
   }
   const i = s.items.find((item) => item.id === a.id)
   if (!i) throw new Invalid('Дело не найдено')
+  if (a.type === 'setStartSharing') {
+    const updated = await q(
+      'UPDATE yd_inspirations SET share_start=$3 WHERE item=$1 AND member=$2 RETURNING item',
+      [i.id, s.space, a.shareStart],
+    )
+    if (!updated.length) throw new Invalid('Запись недоступна. Ваш старт виден только вам.')
+    return
+  }
   if (a.type === 'shareAchievement') {
     if (s.space === 'demo' || i.kind !== 'habit' || i.challenge || i.archived)
       throw new Invalid('Поделиться можно только результатом активной личной привычки.')

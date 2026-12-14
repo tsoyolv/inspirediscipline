@@ -33,6 +33,7 @@ import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { Community } from './Community.js'
+import type { Idea } from '../shared/community.js'
 import { SharePreview } from './Feed.js'
 import { Editor } from './Editor.js'
 import {
@@ -78,7 +79,7 @@ type Mark = Extract<Action, { type: 'mark' }>
 type Notice = { message: string; marks?: Mark[]; highlight?: Highlight }
 type Modal =
   | { type: 'profile' | 'phone' }
-  | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean }
+  | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean; idea?: Idea }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'share'; snapshot: Item; request: string }
   | { type: 'detail'; id: string; date: string }
@@ -376,6 +377,19 @@ function App({
     function saved(message: string, highlight?: Highlight) {
       setToast({ message: replayed ? 'Уже сохранено' : message, highlight })
     }
+    if (a.type === 'create' && a.source) {
+      navigate('day')
+      const first = firstDay(a.plan, next.today)
+      setDate(first > maxDate ? firstDay(a.plan, a.plan.date) : first)
+      saved(
+        next.items.find((i) => i.id === createdId)?.inspiration
+          ? 'Привычка добавлена в план'
+          : 'Запись удалена. Привычка сохранена у вас',
+        createdId ? { kind: 'item', id: createdId, focus: true } : undefined,
+      )
+      return
+    }
+    if (a.type === 'setStartSharing') saved(a.shareStart ? 'Настройка старта сохранена' : 'Старт скрыт')
     if (a.type === 'create' || a.type === 'edit') {
       // Reveal a new item even when the user switched kinds in the editor.
       if (a.type === 'create' && filter !== a.plan.kind) setFilter('all')
@@ -440,6 +454,10 @@ function App({
     )
 
   const item = modal && 'id' in modal ? state.items.find((i) => i.id === modal.id) : undefined
+  const copies = new Map<string, Item>()
+  if (page === 'community') {
+    for (const i of state.items) if (i.inspiration) copies.set(i.inspiration.post, i)
+  }
   const actions = {
     state,
     busy,
@@ -505,7 +523,7 @@ function App({
       <span>
         {error.message}
         {retry && retry.length > 1 && ' Без подтверждения — ' + retry.length + '.'}
-        {error.conflict && !item?.archived && (
+        {error.conflict && !item?.archived && !(modal?.type === 'editor' && modal.idea) && (
           <button
             className="reset-form"
             onClick={() => {
@@ -548,7 +566,9 @@ function App({
         : modal?.type === 'editor'
           ? item
             ? 'Изменить дело'
-            : 'Новое дело'
+            : modal.idea
+              ? 'Хочу так же'
+              : 'Новое дело'
           : modal?.type === 'phone'
             ? 'Открыть на телефоне'
             : modal?.type === 'profile'
@@ -695,6 +715,14 @@ function App({
             today={state.today}
             token={token}
             expired={expired}
+            ideas={{
+              has: (id) => copies.has(id),
+              open: (idea) => {
+                const existing = copies.get(idea.id)
+                if (existing) actions.open(existing)
+                else setModal({ type: 'editor', kind: 'habit', idea })
+              },
+            }}
             habits={() => {
               navigate('items')
               setFilter('habit')
@@ -715,6 +743,7 @@ function App({
               mode="plan"
               failure={saveFailure}
               item={item}
+              idea={modal.idea}
               kind={modal.kind}
               date={day ? date : state.today}
               busy={busy}
@@ -779,6 +808,7 @@ function App({
               date={modal.date}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
               archive={() => act({ type: 'archive', id: item.id, archived: !item.archived })}
+              sharing={(shareStart) => act({ type: 'setStartSharing', id: item.id, shareStart })}
               share={() => setModal({ type: 'share', snapshot: item, request: requestId() })}
             />
           )}

@@ -5,7 +5,7 @@ import type { CommunityAction, CommunityState, Member } from '../shared/communit
 import { call, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
 import { Tabs } from './ui.js'
-import { Feed } from './Feed.js'
+import { Feed, type Ideas } from './Feed.js'
 import './community.css'
 
 const groups = {
@@ -144,6 +144,7 @@ function People({
 const sections = { feed: 'Лента', people: 'Люди', mine: 'Мои записи' }
 export function Community({
   space,
+  ideas,
   name,
   today,
   habits,
@@ -151,6 +152,7 @@ export function Community({
   expired,
 }: {
   space: Account
+  ideas: Ideas
   name: string
   today: string
   habits: () => void
@@ -258,6 +260,7 @@ export function Community({
         <Feed
           key={author ?? 'feed'}
           data={data}
+          ideas={ideas}
           busy={busy}
           change={update}
           open={open}

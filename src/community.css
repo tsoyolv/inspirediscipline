@@ -178,3 +178,50 @@
 .reactions b {
   font-size: 0.8125rem;
 }
+.post-starts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--primary);
+  font-weight: 720;
+}
+.sheet form.idea-editor {
+  gap: 11px;
+}
+.idea-options {
+  min-height: 44px;
+  font-size: 0.875rem;
+  text-align: left;
+  color: var(--primary);
+}
+.idea-options span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.idea-options[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.sheet label.start-sharing {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border-radius: 15px;
+  background: var(--subtle);
+  padding: 14px;
+  cursor: pointer;
+}
+.sheet .start-sharing input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.start-sharing small {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.45;
+  font-weight: 540;
+}

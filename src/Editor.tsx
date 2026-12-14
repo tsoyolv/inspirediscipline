@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Check } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import {
   areas,
   daily,
@@ -16,11 +16,14 @@ import {
 } from '../shared/model.js'
 import { Icon, iconTitle, SaveButton, Tabs, useFieldError } from './ui.js'
 import { requestId } from './api.js'
+import type { Idea } from '../shared/community.js'
+import { StartSharing } from './Feed.js'
 
 type EditorProps = { date: string; busy: boolean; failure?: ReactNode } & (
   | {
       mode: 'plan'
       item?: Item
+      idea?: Idea
       kind: Plan['kind']
       save: (a: Extract<Action, { type: 'create' | 'edit' }>, id: string) => void
     }
@@ -32,6 +35,9 @@ export function Editor(props: EditorProps) {
   const { date, busy } = props
   const challenge = props.mode === 'challenge'
   const item = !challenge ? props.item : undefined
+  const idea = !challenge ? props.idea : undefined
+  const [shareStart, setShareStart] = useState(false)
+  const [customize, setCustomize] = useState(false)
   // Background reads can update the item while this form still contains its previous values.
   const [original] = useState(item)
   const kind = !challenge ? props.kind : 'habit'
@@ -53,11 +59,11 @@ export function Editor(props: EditorProps) {
             date: item.date,
           }
         : {
-            title: '',
+            title: idea?.title ?? '',
             kind,
             date,
             days: daily,
-            icon: kind === 'habit' ? 'plant' : 'work',
+            icon: idea?.icon ?? (kind === 'habit' ? 'plant' : 'work'),
             area: kind === 'habit' ? 'health' : 'work',
             points: 3,
             time: '',
@@ -74,7 +80,7 @@ export function Editor(props: EditorProps) {
   const habit = plan.kind === 'habit'
   return (
     <form
-      className={challenge ? 'stack challenge-editor' : 'stack'}
+      className={challenge ? 'stack challenge-editor' : idea ? 'stack idea-editor' : 'stack'}
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
@@ -111,12 +117,13 @@ export function Editor(props: EditorProps) {
           props.save(
             original
               ? { type: 'edit', id: original.id, version: original.version, plan: cleaned }
-              : { type: 'create', plan: cleaned },
+              : { type: 'create', plan: cleaned, source: idea && { post: idea.id, shareStart } },
             id,
           )
       }}
     >
-      {!item && (
+      {idea && <p>Настройте личную привычку под себя.</p>}
+      {!item && !idea && (
         <Tabs
           labels={{ habit: 'Привычка', task: 'Задача' }}
           value={plan.kind}
@@ -268,58 +275,77 @@ export function Editor(props: EditorProps) {
         </div>
       </div>
       {error.hint('date', 'time')}
-      <div className="pair">
-        <label>
-          Сфера жизни
-          <select value={plan.area} onChange={(e) => change({ area: e.target.value as Area })}>
-            {Object.entries(areas).map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {challenge && habit && (
-          <label>
-            Сколько раз
-            <input
-              type="number"
-              name="target"
-              {...error.props('target')}
-              inputMode="numeric"
-              min="1"
-              max="365"
-              required
-              value={target}
-              onChange={(e) => {
-                setTarget(e.target.value)
-                if (e.target.validity.valid) error.clear('target')
-              }}
-            />
-          </label>
-        )}
-      </div>
-      {error.hint('target')}
-      <div>
-        <span className="label">Сложность</span>
-        <div className="picker difficulty">
-          {([3, 6, 9] as const).map((points, k) => (
-            <button
-              type="button"
-              key={points}
-              aria-pressed={plan.points === points}
-              onClick={() => change({ points })}
-            >
-              {['Легко', 'Средне', 'Сложно'][k]} <b>+{points}</b>
-            </button>
-          ))}
-        </div>
-      </div>
+      {idea && (
+        <button
+          type="button"
+          className="split idea-options"
+          aria-expanded={customize}
+          onClick={() => setCustomize(!customize)}
+        >
+          <strong>Сфера и сложность</strong>
+          <span>
+            {areas[plan.area]} · +{plan.points}
+          </span>
+          <ChevronDown size={18} />
+        </button>
+      )}
+      {(!idea || customize) && (
+        <>
+          <div className="pair">
+            <label>
+              Сфера жизни
+              <select value={plan.area} onChange={(e) => change({ area: e.target.value as Area })}>
+                {Object.entries(areas).map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {challenge && habit && (
+              <label>
+                Сколько раз
+                <input
+                  type="number"
+                  name="target"
+                  {...error.props('target')}
+                  inputMode="numeric"
+                  min="1"
+                  max="365"
+                  required
+                  value={target}
+                  onChange={(e) => {
+                    setTarget(e.target.value)
+                    if (e.target.validity.valid) error.clear('target')
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          {error.hint('target')}
+          <div>
+            <span className="label">Сложность</span>
+            <div className="picker difficulty">
+              {([3, 6, 9] as const).map((points, k) => (
+                <button
+                  type="button"
+                  key={points}
+                  aria-pressed={plan.points === points}
+                  onClick={() => change({ points })}
+                >
+                  {['Легко', 'Средне', 'Сложно'][k]} <b>+{points}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
       {item && habit && (
         <small>
           Изменения расписания действуют с сегодняшнего дня. История прошлых дней сохранится.
         </small>
       )}
+      {idea && <StartSharing shared={shareStart} busy={busy} change={setShareStart} />}
       <SaveButton className="primary" failure={props.failure} disabled={busy}>
         <Check size={19} />
         {busy

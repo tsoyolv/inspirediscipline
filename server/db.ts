@@ -196,6 +196,13 @@ export async function initialize(db: Database, today: string) {
       member text NOT NULL REFERENCES yd_members, kind text NOT NULL,
       PRIMARY KEY (post,member)
     )`)
+    // Withdrawing a post severs attribution but never touches the reader's habit.
+    await q(`CREATE TABLE IF NOT EXISTS yd_inspirations (
+      item uuid PRIMARY KEY REFERENCES yd_items ON DELETE CASCADE,
+      post uuid NOT NULL REFERENCES yd_posts ON DELETE CASCADE,
+      member text NOT NULL REFERENCES yd_members, share_start boolean NOT NULL DEFAULT false,
+      UNIQUE (post,member)
+    )`)
     await activateMember(q, 'personal')
     // Include people already signed in when the community feature was installed.
     const active = await q<{ owner: Account }>(

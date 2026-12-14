@@ -8,9 +8,58 @@ import {
   type Achievement,
   type CommunityAction,
   type CommunityState,
+  type Idea,
   type Post,
 } from '../shared/community.js'
 import { formatPlanDate, Icon } from './ui.js'
+
+export interface Ideas {
+  has: (post: string) => boolean
+  open: (idea: Idea) => void
+}
+
+export function StartSharing({
+  shared,
+  busy,
+  change,
+}: {
+  shared: boolean
+  busy: boolean
+  change: (next: boolean) => void
+}) {
+  return (
+    <label className="start-sharing">
+      <input
+        type="checkbox"
+        checked={shared}
+        disabled={busy}
+        onChange={(e) => change(e.target.checked)}
+        aria-label="Учесть мой старт у автора"
+        aria-describedby="start-sharing-hint"
+      />
+      <span>
+        Учесть мой старт у автора
+        <small id="start-sharing-hint">
+          После первой отметки автор увидит только общее число начавших. В небольшом кругу можно
+          догадаться, кто это.
+        </small>
+      </span>
+    </label>
+  )
+}
+
+function Starts({ count }: { count: number }) {
+  const form = new Intl.PluralRules('ru').select(count)
+  return (
+    <div className="post-starts">
+      <Sprout size={19} />
+      <span>
+        По вашему примеру {form === 'one' ? 'начал' : 'начали'} {count}{' '}
+        {form === 'few' ? 'человека' : 'человек'}
+      </span>
+    </div>
+  )
+}
 
 function Result({ value }: { value: Achievement }) {
   const form = new Intl.PluralRules('ru').select(value.count)
@@ -79,7 +128,7 @@ function Support({
     if (confirming)
       return (
         <div className="post-confirm">
-          <p>Убрать запись и все реакции? Личная привычка и отметки сохранятся.</p>
+          <p>Убрать запись, реакции и число стартов? Личные привычки и отметки сохранятся у всех.</p>
           <div className="split">
             <button className="text-button muted" disabled={busy} onClick={() => confirm(false)}>
               Отмена
@@ -146,6 +195,7 @@ export function Feed({
   open,
   habits,
   people,
+  ideas,
 }: {
   data: CommunityState
   space: Account
@@ -157,6 +207,7 @@ export function Feed({
   open: (id: Account) => void
   habits: () => void
   people: () => void
+  ideas: Ideas
 }) {
   if (!data.posts.length) {
     if (author && author !== space) return <p>У участника пока нет публикаций.</p>
@@ -216,7 +267,18 @@ export function Feed({
               </small>
             </div>
             <Result value={post} />
+            {own && post.starts !== null && <Starts count={post.starts} />}
             <Support post={post} own={own} busy={busy} change={change} />
+            {!own && (
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => ideas.open({ id: post.id, title: post.title, icon: post.icon })}
+              >
+                <Sprout size={18} />
+                {ideas.has(post.id) ? 'Открыть мою привычку' : 'Хочу так же'}
+              </button>
+            )}
           </article>
         )
       })}

@@ -54,12 +54,17 @@ type Schedule = Pick<Plan, 'date' | 'time' | 'area' | 'points' | 'days'> & { arc
 export interface PreviousSchedule extends Schedule {
   until: string
 }
+export interface Inspiration {
+  post: string
+  shareStart: boolean
+}
 export interface Item extends Plan {
   id: string
   version: number
   challenge: string | null
   target: number
   archived: boolean
+  inspiration?: Inspiration
   /** One entry per day, in ascending order as returned by the server. */
   log: Entry[]
   previous: PreviousSchedule[]
@@ -143,7 +148,8 @@ export const catalog: Challenge[] = [
   },
 ]
 export type Action =
-  | { type: 'create'; plan: Plan }
+  | { type: 'create'; plan: Plan; source?: Inspiration }
+  | { type: 'setStartSharing'; id: string; shareStart: boolean }
   | { type: 'edit'; id: string; version: number; plan: Plan }
   | { type: 'moveToToday'; id: string; date: string }
   | { type: 'archive'; id: string; archived: boolean }

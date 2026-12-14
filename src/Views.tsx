@@ -32,6 +32,7 @@ import {
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
 import { shortId } from './session.js'
+import { StartSharing } from './Feed.js'
 
 export function Details({
   state,
@@ -42,12 +43,14 @@ export function Details({
   edit,
   archive,
   share,
+  sharing,
 }: Actions & {
   item: Item
   date: string
   edit: () => void
   archive: () => void
   share: () => void
+  sharing: (shareStart: boolean) => void
 }) {
   const { today } = state
   const entry = entryOn(item, date)
@@ -146,6 +149,9 @@ export function Details({
       )}
       {!canMark && !item.archived && !finished(item) && (
         <p>Откройте запланированный день в календаре, чтобы поставить отметку.</p>
+      )}
+      {item.inspiration && (
+        <StartSharing shared={item.inspiration.shareStart} busy={busy} change={sharing} />
       )}
       {state.space !== 'demo' && habit && !item.challenge && !item.archived && item.log.length > 0 && (
         <button className="text-button" disabled={busy} onClick={share}>

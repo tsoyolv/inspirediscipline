@@ -90,6 +90,11 @@ export function community(
     // completions, private metadata, or identities of people reacting to the post.
     const posts = await q<Post>(
       `SELECT p.id,p.author,p.title,p.icon,p.total AS count,p.published::text AS published,
+         CASE WHEN p.author=$1 THEN (
+           SELECT NULLIF(count(*),0)::int FROM yd_inspirations ins
+           WHERE ins.post=p.id AND ins.share_start
+             AND EXISTS (SELECT 1 FROM yd_entries e WHERE e.item=ins.item)
+         ) END AS starts,
          json_build_object(
            'heart',count(*) FILTER (WHERE r.kind='heart'),
            'fire',count(*) FILTER (WHERE r.kind='fire'),

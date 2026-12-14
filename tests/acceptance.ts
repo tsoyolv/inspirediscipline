@@ -31,6 +31,7 @@ const people = [
   },
 ]
 type Person = (typeof people)[number]
+const copiedHabit = 'Личная зарядка'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const tap = (p: Page, name: string) => button(p, name).tap()
 const errors: string[] = []
@@ -153,7 +154,9 @@ async function checkTotals(p: Page, count: number, score: number) {
   assert.equal(await p.getByText('Всего очков').locator('b').textContent(), String(score))
 }
 
-async function verify(p: Page, person: Person, owner: string) {
+async function verify(p: Page, person: Person, owner: string, copied = false) {
+  const expected = [person.habit, person.task, person.challenge]
+  if (copied) expected.push(copiedHabit)
   const capture = async (screen: string) => {
     await p.evaluate(() => document.fonts.ready)
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -165,8 +168,8 @@ async function verify(p: Page, person: Person, owner: string) {
   }
   await p.reload()
   await p.getByRole('checkbox', { name: person.task, checked: true }).waitFor()
-  assert.equal(await p.getByRole('checkbox').count(), 3)
-  for (const name of [person.habit, person.task, person.challenge])
+  assert.equal(await p.getByRole('checkbox').count(), expected.length)
+  for (const name of expected)
     assert.ok(await p.getByRole('checkbox', { name, exact: true }).isChecked())
   await capture('day')
   await tap(p, 'Челленджи')
@@ -176,12 +179,11 @@ async function verify(p: Page, person: Person, owner: string) {
   await completed.scrollIntoViewIfNeeded()
   await capture('complete')
   await tap(p, 'Прогресс')
-  await checkTotals(p, 3, person.score)
+  await checkTotals(p, expected.length, person.score + (copied ? 3 : 0))
   const recent = p
     .locator('section')
     .filter({ has: p.getByRole('heading', { name: 'Последние отметки' }) })
-  for (const name of [person.habit, person.task, person.challenge])
-    assert.equal(await recent.getByText(name).count(), 1)
+  for (const name of expected) assert.equal(await recent.getByText(name).count(), 1)
   await capture('stats')
   await tap(p, 'Мой профиль')
   assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), person.name)
@@ -242,7 +244,16 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     )
     await tap(p, 'Обновить сообщество')
     const json = await (await response).json()
-    for (const hidden of [task, challenge, '"time":', '"days":', '"log":', '"item":'])
+    for (const hidden of [
+      task,
+      challenge,
+      copiedHabit,
+      '"time":',
+      '"days":',
+      '"log":',
+      '"item":',
+      '"shareStart":',
+    ])
       assert.ok(!JSON.stringify(json).includes(hidden))
     return json.posts
   }
@@ -295,7 +306,50 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
         '.png',
     })
   }
-  if (returning) {
+  assert.equal(await button(writer, 'Хочу так же').count(), 0)
+  await tap(reader, 'Хочу так же')
+  assert.equal(await reader.getByLabel('Название').inputValue(), habit)
+  const consent = reader.getByRole('checkbox', { name: 'Учесть мой старт у автора' })
+  assert.ok(!(await consent.isChecked()))
+  const save = button(reader, 'Создать привычку')
+  assert.ok(await save.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight))
+  assert.ok(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await reader.screenshot({
+    path: 'test-results/acceptance-idea-' + reader.viewportSize()!.width + '.png',
+  })
+  if (!returning) {
+    await reader.getByRole('button', { name: /Сфера и сложность/ }).tap()
+    await reader.getByLabel('Сфера жизни').selectOption({ label: 'Развитие' })
+    await tap(reader, 'Средне +6')
+    await reader.getByRole('button', { name: /Сфера и сложность.*Развитие.*6/ }).tap()
+    await tap(reader, 'Закрыть')
+    assert.equal((await refresh(writer))[0].starts, null)
+  } else {
+    await reader.getByLabel('Название').fill(copiedHabit)
+    await consent.tap()
+    assert.ok(await consent.isChecked())
+    await tap(reader, 'Создать привычку')
+    const mark = (checked: boolean) => reader.getByRole('checkbox', { name: copiedHabit, checked })
+    await mark(false).waitFor()
+    assert.equal((await refresh(writer))[0].starts, null)
+    await mark(false).tap()
+    await mark(true).waitFor()
+    assert.equal((await refresh(writer))[0].starts, 1)
+    const result = post(writer).getByText('По вашему примеру начал 1 человек')
+    await result.waitFor()
+    await writer.screenshot({ path: 'test-results/acceptance-start.png' })
+    await tap(reader, 'Сообщество')
+    await tap(reader, 'Люди')
+    await tap(reader, 'Записи · ' + name)
+    await post(reader).waitFor()
+    assert.equal((await refresh(reader))[0].starts, null)
+    await tap(reader, 'Открыть мою привычку')
+    await reader.getByRole('dialog').getByText(copiedHabit, { exact: true }).waitFor()
+    assert.ok(await consent.isChecked())
+    await consent.tap()
+    await reader.getByRole('dialog').waitFor({ state: 'hidden' })
+    assert.equal((await refresh(writer))[0].starts, null)
+    await result.waitFor({ state: 'hidden' })
     await tap(writer, 'Убрать')
     await tap(writer, 'Отмена')
     await tap(writer, 'Убрать')
@@ -464,7 +518,7 @@ try {
     })
     await tap(active, 'Повторить')
     await active.getByText('Уже сохранено', { exact: true }).waitFor()
-    await verify(active, people[1], owners[1])
+    await verify(active, people[1], owners[1], pair !== phones)
     await signedOut.reload()
     await signedOut.getByRole('heading', { name: 'Вход по QR-коду' }).waitFor()
     assert.equal(await signedOut.locator('.shell, dialog').count(), 0)
@@ -479,7 +533,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, friendship, search, follows, achievement previews, feed, reactions, withdrawal, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, friendship, search, follows, achievement previews, feed, reactions, private habit copy, first mark, opt-in and withdrawal of consent, post removal, preserved 18 points, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {

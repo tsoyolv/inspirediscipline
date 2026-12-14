@@ -25,7 +25,10 @@ export interface Post extends Achievement {
   published: string
   totals: Record<Reaction, number>
   mine: Reaction | null
+  /** Only a post's author can see a positive count of consenting starters. */
+  starts: number | null
 }
+export type Idea = Pick<Post, 'id' | 'title' | 'icon'>
 export type CommunityState = { people: Member[]; posts: Post[] }
 export type CommunityAction =
   | { type: 'follow'; target: Account; following: boolean }
