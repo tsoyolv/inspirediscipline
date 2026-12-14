@@ -69,19 +69,16 @@ async function start(
   }
 }
 
-async function invite(mac: Page, origin: string, person: Person, id?: string) {
-  const recipient = mac.getByLabel('Для кого')
-  await recipient.selectOption(id ?? 'new')
-  if (!id) await mac.getByLabel('Имя пользователя').fill(person.name)
+async function getCode(mac: Page, origin: string, creating = false) {
   const code = mac.locator('.qr svg')
   await code.waitFor({ state: 'hidden' })
-  await button(mac, id ? 'Получить QR-код' : 'Создать приглашение').click()
+  await button(mac, creating ? 'Создать приглашение' : 'Получить QR-код').click()
   // Read only what the camera would see, without inspecting the invitation response.
   const result = spawnSync(
     'swift',
     ['-module-cache-path', 'test-results/swift-cache', 'tests/read-qr.swift'],
     {
-      input: await code.screenshot({ scale: id ? 'css' : 'device' }),
+      input: await code.screenshot({ scale: creating ? 'device' : 'css' }),
       encoding: 'utf8',
       timeout: 60000,
     },
@@ -90,6 +87,14 @@ async function invite(mac: Page, origin: string, person: Person, id?: string) {
   assert.equal(result.status, 0, 'Не удалось прочитать QR-код через Core Image')
   const link = result.stdout
   assert.ok(link.startsWith(origin + '#invite='), 'QR должен вести на временный сервер телефона')
+  return link
+}
+
+async function invite(mac: Page, origin: string, person: Person, id?: string) {
+  const recipient = mac.getByLabel('Для кого')
+  await recipient.selectOption(id ?? 'new')
+  if (!id) await mac.getByLabel('Имя пользователя').fill(person.name)
+  const link = await getCode(mac, origin, !id)
   const owner = await recipient.inputValue()
   assert.ok(owner.startsWith('user-'))
   if (id) assert.equal(owner, id)
@@ -141,6 +146,11 @@ async function createPlan(p: Page, person: Person) {
   await complete(person.challenge)
 }
 
+async function checkTotals(p: Page, count: number, score: number) {
+  assert.equal(await p.getByText('Всего выполнений').locator('b').textContent(), String(count))
+  assert.equal(await p.getByText('Всего очков').locator('b').textContent(), String(score))
+}
+
 async function verify(p: Page, person: Person, owner: string) {
   const capture = async (screen: string) => {
     await p.evaluate(() => document.fonts.ready)
@@ -164,8 +174,7 @@ async function verify(p: Page, person: Person, owner: string) {
   await completed.scrollIntoViewIfNeeded()
   await capture('complete')
   await tap(p, 'Прогресс')
-  assert.equal(await p.getByText('Всего очков').locator('b').textContent(), String(person.score))
-  assert.equal(await p.getByText('Всего выполнений').locator('b').textContent(), '3')
+  await checkTotals(p, 3, person.score)
   const recent = p
     .locator('section')
     .filter({ has: p.getByRole('heading', { name: 'Последние отметки' }) })
@@ -183,6 +192,76 @@ async function logout(p: Page) {
   await tap(p, 'Выйти')
   await p.getByText(/Вы вышли из профиля/).waitFor()
   assert.equal(await p.locator('.shell, dialog').count(), 0)
+}
+
+async function readPlan(local: string, space: 'demo' | 'personal') {
+  const res = await fetch(local + 'api/state?space=' + space)
+  assert.equal(res.status, 200)
+  return res.json()
+}
+
+async function checkOwner(mac: Page, phones: Page[], local: string, origin: string) {
+  const demo = await readPlan(local, 'demo')
+  assert.equal(demo.items.length, 6)
+  await mac.goto(local)
+  const signIn = async (p: Page) => {
+    await button(mac, 'Открыть на телефоне').click()
+    const recipient = mac.getByLabel('Для кого')
+    assert.equal(await recipient.inputValue(), 'personal')
+    await recipient.selectOption({ label: 'Мой телефон' })
+    const link = await getCode(mac, origin)
+    await scan(p, link)
+    await mac.locator('.qr svg').waitFor({ state: 'hidden' })
+    await button(mac, 'Закрыть').click()
+    return link
+  }
+  const saved: string[] = []
+  const verifyPersonal = async (p: Page) => {
+    for (const name of saved)
+      await p.getByRole('checkbox', { name, exact: true, checked: true }).waitFor()
+    assert.equal(await p.getByRole('checkbox').count(), saved.length)
+    assert.equal(await button(p, 'Демо').count(), 0)
+  }
+  for (const [i, p] of phones.entries()) {
+    const first = i === 0
+    const link = await signIn(p)
+    await p.getByRole('checkbox', { name: 'Стакан воды', checked: true }).waitFor()
+    assert.equal(await p.getByRole('checkbox').count(), demo.items.length)
+    await tap(p, 'Демо')
+    await tap(p, 'Открыть личный план')
+    if (first) await p.getByText('Пока нет дел').waitFor()
+    await verifyPersonal(p)
+    const name = first ? 'Утренняя прогулка' : 'Забрать посылку'
+    if (!first) await tap(p, 'Задачи')
+    await tap(p, 'Добавить')
+    await p.getByLabel('Название').fill(name)
+    await tap(p, first ? 'Создать привычку' : 'Создать задачу')
+    await p.getByRole('checkbox', { name, checked: false }).tap()
+    await p.getByRole('checkbox', { name, checked: true }).waitFor()
+    saved.push(name)
+    if (first) {
+      await button(mac, 'Мой профиль').click()
+      await button(mac, 'Открыть личный план').click()
+    } else {
+      // The Mac already has the personal plan open when the second phone saves.
+      await mac.evaluate(() => window.dispatchEvent(new Event('focus')))
+    }
+    await verifyPersonal(mac)
+    await logout(p)
+    await scan(p, link, true)
+    await signIn(p)
+    await verifyPersonal(p)
+    await tap(p, 'Прогресс')
+    await checkTotals(p, saved.length, saved.length * 3)
+    await logout(p)
+  }
+  await button(mac, 'Прогресс').click()
+  await checkTotals(mac, 2, 6)
+  await button(mac, 'Мой профиль').click()
+  await button(mac, 'Вернуться в демо').click()
+  await mac.getByRole('checkbox', { name: 'Стакан воды', checked: true }).waitFor()
+  assert.deepEqual(await readPlan(local, 'demo'), demo)
+  return readPlan(local, 'personal')
 }
 
 async function loseMarkResponse(p: Page, person: Person) {
@@ -227,6 +306,7 @@ try {
     p.setDefaultTimeout(7500)
     p.on('pageerror', (e) => errors.push(e.name))
   }
+  const personal = await checkOwner(mac, phones, local, origin)
   const owners: string[] = []
   // Swap browsers for the second login so each engine handles both sides of the restart.
   for (const pair of [phones, [phones[1], phones[0]]]) {
@@ -268,6 +348,7 @@ try {
     await logout(active)
     for (const [i, ticket] of tickets.entries()) await scan(pair[i], ticket.link, true)
   }
+  assert.deepEqual(await readPlan(local, 'personal'), personal)
   await server.db.transaction(async (q) => {
     assert.equal((await q("SELECT id FROM yd_profiles WHERE id LIKE 'user-%'")).length, 2)
     assert.equal((await q('SELECT owner FROM yd_sessions')).length, 0)
@@ -275,7 +356,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 4 QR scans, 2 isolated profiles, tasks, habits, challenges, 12 and 15 points, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, challenges, 12 and 15 points, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {
