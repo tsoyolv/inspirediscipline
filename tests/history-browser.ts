@@ -13,6 +13,12 @@ const points = [3, 6, 9] as const
 export async function checkHistory(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   const db = await connect('memory://')
   const server = createApp(db, {}, () => today, 'test-results/web')
+  // WebKit's Playwright response event can report 200 when fetch and the server both see 304.
+  const reads: number[] = []
+  server.on('request', (req, res) => {
+    if (req.method === 'GET' && req.url === '/api/state?space=personal')
+      res.on('finish', () => reads.push(res.statusCode))
+  })
   const errors: string[] = []
   try {
     await initialize(db, today)
@@ -60,16 +66,38 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
         await first.getByRole('checkbox', { checked: !checked }).tap()
         await first.getByRole('checkbox', { checked }).waitFor()
       }
+      const refresh = async () => {
+        const response = p.waitForResponse(
+          (r) => r.url().endsWith('/api/state?space=personal') && r.request().method() === 'GET',
+        )
+        await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+        const r = await response
+        await r.finished()
+        assert.equal(reads.at(-1), 304)
+        const tag = r.headers().etag
+        assert.ok(tag)
+        assert.equal(r.headers()['cache-control'], 'no-store')
+        assert.equal(await r.request().headerValue('if-none-match'), tag)
+        return tag
+      }
       await p.goto(url)
       await tap('Демо')
       await tap('Открыть личный план')
       await p.locator('.hero-value').filter({ hasText: '23 из 24' }).waitFor()
+      const tag = await refresh()
+      const unchanged = await fetch(url + '/api/state?space=personal', {
+        headers: { 'If-None-Match': tag },
+      })
+      assert.equal(unchanged.status, 304)
+      assert.equal((await unchanged.arrayBuffer()).byteLength, 0)
       assert.equal(await first.locator('.flame').textContent(), '1095')
       assert.equal(await p.locator('.earned').textContent(), '+141 за день')
       await choose(12)
       assert.equal(await p.locator('.hero-value').textContent(), '24 из 24')
       assert.equal(await p.locator('.earned').textContent(), '+144 за день')
       await toggle(false)
+      assert.notEqual(await refresh(), tag)
+      assert.equal(await p.getByRole('alert').count(), 0)
       await choose(13)
       assert.equal(await first.locator('.flame').count(), 0)
       await choose(12)
@@ -125,7 +153,9 @@ export async function checkHistory(browser: Browser, snap: (p: Page, name: strin
       await p.close()
     }
     assert.deepEqual(errors, [])
-    console.log('OK: 26,303 entries, past-day undo, streak, totals, 200% score and recent mark order')
+    console.log(
+      'OK: 26,303 entries, bodyless refresh before and after undo, streak, totals, 200% score and recent marks',
+    )
   } finally {
     server.close()
     await db.close()

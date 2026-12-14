@@ -32,7 +32,14 @@ import { Challenges } from './Challenges.js'
 import { Editor } from './Editor.js'
 import { formatDay, Sheet } from './ui.js'
 import { initialSpace, local, readPhoneLink, rememberSpace, watchForeground } from './session.js'
-import { ConnectionError, PhoneAccessError, request, requestId, type Write } from './api.js'
+import {
+  ConnectionError,
+  PhoneAccessError,
+  request,
+  requestId,
+  type Snapshot,
+  type Write,
+} from './api.js'
 import '@fontsource-variable/manrope'
 import './style.css'
 
@@ -67,6 +74,7 @@ function App() {
   const queue = useRef<Write[]>([])
   const updating = useRef(false)
   const space = useRef<Space>(initialSpace)
+  const snapshot = useRef<Snapshot | undefined>(undefined)
   const changes = useRef<BroadcastChannel | null>(null)
   const pendingRefresh = useRef(false)
   const lastDay = useRef(date)
@@ -90,7 +98,8 @@ function App() {
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
   }
-  function showState(current: State, switching = false) {
+  function showState(current: Snapshot, switching = false) {
+    snapshot.current = current
     const old = lastDay.current
     lastDay.current = current.today
     setDate((d) => (d === old || switching ? current.today : d))
@@ -116,9 +125,9 @@ function App() {
     }
     const id = ++sequence.current
     try {
-      const current = await request(next)
+      const current = await request(next, { known: snapshot.current })
       if (sequence.current !== id) return
-      showState(current, switching)
+      if (current !== snapshot.current) showState(current, switching)
       // A successful background read does not confirm a failed save.
       setError((prev) => {
         if (prev?.refresh) return undefined
@@ -211,7 +220,7 @@ function App() {
       while (queue.current.length) {
         const write = queue.current[0]
         const a = write.action
-        const { markDelta, replayed, ...next } = await request(space.current, write)
+        const { markDelta, replayed, ...next } = await request(space.current, { write })
         showState(next)
         setModal(undefined)
         if (markDelta !== 0) changes.current?.postMessage(next.space)

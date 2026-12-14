@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -49,10 +50,11 @@ export function createApp(
       "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     )
     res.setHeader('Cache-Control', 'no-store')
-    const json = (code: number, data: unknown) => {
+    const sendJson = (code: number, payload: string) => {
       res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify(data))
+      res.end(payload)
     }
+    const json = (code: number, data: unknown) => sendJson(code, JSON.stringify(data))
     try {
       const host = (req.headers.host || '').split(':')[0]
       const allowed = access.phone
@@ -74,7 +76,23 @@ export function createApp(
         const space = url.searchParams.get('space')
         if (space !== 'demo' && space !== 'personal') throw new Invalid('Выберите профиль')
         const input = req.method === 'POST' ? await body(req) : undefined
-        return json(200, await execute(db, date(), space, input, req.headers['idempotency-key']))
+        const result = await execute(db, date(), space, input, req.headers['idempotency-key'])
+        // The validator includes the profile and server day, but not a single write's receipt.
+        const { markDelta, replayed, ...state } = result
+        const payload = JSON.stringify(state)
+        const tag = '"' + createHash('sha256').update(payload).digest('base64url') + '"'
+        if (req.method === 'POST') {
+          res.setHeader('X-State-ETag', tag)
+          if (markDelta !== undefined || replayed !== undefined) return json(200, result)
+        } else {
+          res.setHeader('ETag', tag)
+          const known = req.headers['if-none-match']?.split(',').map((v) => v.trim())
+          if (known?.some((v) => v === tag || v === 'W/' + tag || v === '*')) {
+            res.writeHead(304)
+            return res.end()
+          }
+        }
+        return sendJson(200, payload)
       }
       const file = route === '/' ? 'index.html' : route.slice(1)
       if (

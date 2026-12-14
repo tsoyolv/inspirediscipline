@@ -8,6 +8,7 @@ import {
 import { phoneKey } from './session.js'
 
 export type Write = { action: Action; id: string }
+export type Snapshot = StateResponse & { etag?: string }
 export class ConnectionError extends Error {}
 export class PhoneAccessError extends Error {}
 
@@ -18,13 +19,16 @@ export function requestId() {
   ).join('')
 }
 
-export async function request(space: Space, write?: Write): Promise<StateResponse> {
+export async function request(
+  space: Space,
+  { write, known }: { write?: Write; known?: Snapshot },
+): Promise<Snapshot> {
   const headers: Record<string, string> = {}
   if (phoneKey) headers.authorization = 'Bearer ' + phoneKey
   if (write) {
     headers['Content-Type'] = 'application/json'
     headers['Idempotency-Key'] = write.id
-  }
+  } else if (known?.space === space && known.etag) headers['If-None-Match'] = known.etag
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   let response: Response
@@ -33,9 +37,12 @@ export async function request(space: Space, write?: Write): Promise<StateRespons
     response = await fetch('/api/state?space=' + space, {
       method: write ? 'POST' : 'GET',
       headers,
+      cache: 'no-store',
       signal: controller.signal,
       body: write ? JSON.stringify(write.action) : undefined,
     })
+    if (response.status === 304 && known && headers['If-None-Match'] === response.headers.get('etag'))
+      return known
     result = await response.json()
   } catch {
     throw new ConnectionError(
@@ -54,5 +61,5 @@ export async function request(space: Space, write?: Write): Promise<StateRespons
     throw new Error(result.error)
   }
   if (!response.ok) throw new Error('Не удалось загрузить данные')
-  return result
+  return { ...result, etag: response.headers.get(write ? 'x-state-etag' : 'etag') ?? undefined }
 }

@@ -50,7 +50,14 @@ async function phoneSessions(
       const writes: number[] = []
       await p.route(origin + '/**', async (route) => {
         const request = route.request()
-        const response = await route.fetch({ url: request.url().replace(origin, url) })
+        const target = request.url().replace(origin, url)
+        let response = await route.fetch({ url: target })
+        // WebKit's route.fulfill rejects 304. Only this emulated origin needs a full reply.
+        if (response.status() === 304)
+          response = await route.fetch({
+            url: target,
+            headers: { ...request.headers(), 'if-none-match': '' },
+          })
         if (request.method() === 'POST') writes.push(response.status())
         await route.fulfill({ response })
       })
@@ -72,6 +79,14 @@ async function phoneSessions(
       // Rotate the server key with both the QR dialog and a phone form still open.
       phone.key = 'test-rotated-' + width
       links[0] = origin + '/#' + phone.key
+      if (blocked) {
+        const read = p.waitForResponse((r) => r.url().endsWith('/api/state?space=personal'))
+        await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+        const denied = await read
+        assert.ok(await denied.request().headerValue('if-none-match'))
+        assert.equal(denied.status(), 401)
+        assert.equal(denied.headers().etag, undefined)
+      }
       await tap(p, 'Создать привычку')
       const alert = p.getByRole('alert').filter({ hasText: 'QR-код' })
       await alert.waitFor()

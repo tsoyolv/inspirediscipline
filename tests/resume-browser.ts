@@ -136,6 +136,15 @@ export async function checkResume(browser: Browser, snap: (p: Page, name: string
       await added.waitFor()
       assert.equal(reads, 3)
       assert.equal(await selected.textContent(), 'Привычки')
+      // The date alone invalidates the plan even if nobody wrote to the database.
+      await tap('Сегодня')
+      day = shift(day, 1)
+      await wake(p)
+      await p.waitForFunction(
+        (d) => document.querySelector<HTMLInputElement>('.calendar input')?.value === d,
+        day,
+      )
+      assert.equal(reads, 4)
       await p.close()
     }
     assert.deepEqual(errors, [])
