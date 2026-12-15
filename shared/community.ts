@@ -1,6 +1,15 @@
-import type { Account, Profile, SymbolName } from './model.js'
+import type { Account, AvatarName, Plan, Profile, SymbolName } from './model.js'
 
-export type Member = Profile & { following: boolean; followsYou: boolean }
+export type Member = Profile & { avatar?: AvatarName; following: boolean; followsYou: boolean }
+export type ChallengeLink = { id: string; plan: Pick<Plan, 'title' | 'icon'>; author: Profile }
+export type PublicProfile = Profile & {
+  avatar?: AvatarName
+  friends: number
+  following: number
+  followers: number
+  created: ChallengeLink[]
+  participating: ChallengeLink[]
+}
 export function publicName(id: Account, name: string) {
   return id === 'personal' && name === 'Мой профиль' ? 'Организатор' : name
 }
@@ -29,7 +38,7 @@ export interface Post extends Achievement {
   starts: number | null
 }
 export type Idea = Pick<Post, 'id' | 'title' | 'icon'>
-export type CommunityState = { people: Member[]; posts: Post[] }
+export type CommunityState = { people: Member[]; posts: Post[]; profile?: PublicProfile }
 export type CommunityAction =
   | { type: 'follow'; target: Account; following: boolean }
   | { type: 'react'; post: string; reaction: Reaction | null }

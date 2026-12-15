@@ -5,13 +5,14 @@ import {
   canStart,
   firstDay,
   startChallenge,
+  type Account,
   type Action,
   type ChallengeSpec,
   type Item,
   type LocalChallenge,
-  type PublicChallenge,
   type State,
 } from '../shared/model.js'
+import type { ChallengeLink } from '../shared/community.js'
 import { formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
 import { shortId } from './session.js'
 import './public-challenges.css'
@@ -206,23 +207,43 @@ export function PublicBoard({
 export function ChallengeAnnouncements({
   entries,
   show,
+  title,
 }: {
-  entries: PublicChallenge[]
-  show: OpenChallenge
+  entries: ChallengeLink[]
+  show?: OpenChallenge
+  title?: string
 }) {
+  const [all, expand] = useState(false)
+  const visible = title && !all ? entries.slice(0, 2) : entries
   return (
-    <section className="card challenge-announcements" aria-label="Приглашения в челленджи">
-      <h3>Общие челленджи</h3>
-      {entries.map((c) => (
-        <button className="split left" key={c.id} onClick={() => show(c.id)}>
-          <Icon name={c.plan.icon} />
-          <span className="grow">
-            <strong>{c.plan.title}</strong>
-            <small>{c.author.name}</small>
-          </span>
-          <ChevronRight size={18} />
+    <section className="card challenge-announcements" aria-label={title ?? 'Приглашения в челленджи'}>
+      <h3>{title ? title + ' · ' + entries.length : 'Общие челленджи'}</h3>
+      {visible.map((c) => {
+        const content = (
+          <>
+            <Icon name={c.plan.icon} />
+            <span className="grow">
+              <strong>{c.plan.title}</strong>
+              <small>Автор · {c.author.name}</small>
+            </span>
+          </>
+        )
+        return show ? (
+          <button className="split left" key={c.id} onClick={() => show(c.id)}>
+            {content}
+            <ChevronRight size={18} />
+          </button>
+        ) : (
+          <div className="split" key={c.id}>
+            {content}
+          </div>
+        )
+      })}
+      {title && entries.length > 2 && (
+        <button className="text-button" aria-expanded={all} onClick={() => expand(!all)}>
+          {all ? 'Свернуть' : 'Показать ещё · ' + (entries.length - 2)}
         </button>
-      ))}
+      )}
     </section>
   )
 }
@@ -265,12 +286,14 @@ export function PublicDetails({
   state,
   act,
   open,
+  visit,
   close,
 }: {
   id: string
   state: State
   act: (action: Action) => void
   open: (item: Item) => void
+  visit: (id: Account) => void
   close: () => void
 }) {
   const [confirm, ask] = useState(false)
@@ -306,16 +329,36 @@ export function PublicDetails({
     <div className="stack public-sheet">
       <Conditions entry={entry} today={state.today} joined={joined} />
       <div className="roster">
-        <strong>Автор · {entry.author.name}</strong>
+        <button
+          className="roster-author split left"
+          aria-label={'Профиль автора · ' + entry.author.name}
+          onClick={() => visit(entry.author.id)}
+        >
+          <strong className="grow">Автор · {entry.author.name}</strong>
+          <ChevronRight size={17} />
+        </button>
         <small>Участников · {entry.participants.length}</small>
         {entry.participants.length > 0 && (
           <ul aria-label="Участники">
             {entry.participants.map((p) => (
               <li key={p.id}>
-                {p.name}
-                <small>
-                  {p.id === state.space ? 'Вы' : p.id === 'personal' ? 'Владелец Mac' : shortId(p.id)}
-                </small>
+                <button
+                  className="split left"
+                  aria-label={'Профиль участника · ' + p.name}
+                  onClick={() => visit(p.id)}
+                >
+                  <span className="grow">
+                    {p.name}
+                    <small>
+                      {p.id === state.space
+                        ? 'Вы'
+                        : p.id === 'personal'
+                          ? 'Владелец Mac'
+                          : shortId(p.id)}
+                    </small>
+                  </span>
+                  <ChevronRight size={15} />
+                </button>
               </li>
             ))}
           </ul>
@@ -334,7 +377,7 @@ export function PublicDetails({
         </button>
       ) : canStart(entry, state.today) ? (
         <>
-          <p>Все увидят имя и номер профиля. Отметки и результат видите только вы.</p>
+          <p>Участие, имя и номер профиля увидят все. Отметки и результат видите только вы.</p>
           <button className="primary" onClick={() => act({ type: 'joinPublic', challenge: id })}>
             Вступить и добавить в план
           </button>

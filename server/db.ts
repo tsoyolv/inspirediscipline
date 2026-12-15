@@ -132,6 +132,7 @@ export async function initialize(db: Database, today: string) {
     await q(`CREATE TABLE IF NOT EXISTS yd_profiles (
       id text PRIMARY KEY, name text NOT NULL
     )`)
+    await q('ALTER TABLE yd_profiles ADD COLUMN IF NOT EXISTS avatar text')
     await q(`CREATE TABLE IF NOT EXISTS yd_invites (
       digest text PRIMARY KEY, id uuid NOT NULL UNIQUE,
       owner text NOT NULL UNIQUE REFERENCES yd_profiles, expires bigint NOT NULL
@@ -181,7 +182,9 @@ export async function initialize(db: Database, today: string) {
     await q(
       'CREATE INDEX IF NOT EXISTS yd_challenge_roster ON yd_items (challenge) WHERE challenge IS NOT NULL',
     )
-    await q("INSERT INTO yd_profiles VALUES ('personal', 'Мой профиль') ON CONFLICT DO NOTHING")
+    await q(
+      "INSERT INTO yd_profiles (id,name) VALUES ('personal', 'Мой профиль') ON CONFLICT DO NOTHING",
+    )
     await q(`CREATE TABLE IF NOT EXISTS yd_members (
       owner text PRIMARY KEY REFERENCES yd_profiles CHECK (owner <> 'demo')
     )`)
@@ -219,7 +222,7 @@ export async function initialize(db: Database, today: string) {
     )
     for (const { owner } of active) await activateMember(q, owner)
     const created = await q(
-      "INSERT INTO yd_profiles VALUES ('demo','Олег') ON CONFLICT DO NOTHING RETURNING id",
+      "INSERT INTO yd_profiles (id,name) VALUES ('demo','Олег') ON CONFLICT DO NOTHING RETURNING id",
     )
     if (created.length) await seed(q, today)
   })

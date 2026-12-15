@@ -24,6 +24,7 @@ import {
   msToMidnight,
   summary,
   firstDay,
+  type Account,
   type Action,
   type Item,
   type LocalChallenge,
@@ -40,6 +41,7 @@ import type { Idea } from '../shared/community.js'
 import { SharePreview } from './Feed.js'
 import { Editor } from './Editor.js'
 import {
+  Avatar,
   focusMarkControl,
   formatDay,
   formatPlanDate,
@@ -76,7 +78,6 @@ const navIcons = {
   stats: ChartNoAxesColumn,
   community: UsersRound,
 }
-const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru') : undefined
 type Page = keyof typeof pages
 type Mark = Extract<Action, { type: 'mark' }>
 type Notice = { message: string; marks?: Mark[]; highlight?: Highlight }
@@ -134,7 +135,10 @@ function App({
   const token = session?.token
   const [state, setState] = useState<State>()
   const [date, setDate] = useState(istanbulDate())
-  const [page, setPage] = useState<Page>('day')
+  const [basePage, setPage] = useState<Page>('day')
+  const [visits, setVisits] = useState<{ id: Account; from?: Modal }[]>([])
+  const visit = visits.at(-1)
+  const page = visit ? 'community' : basePage
   const [shared, setShared] = useState(false)
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
@@ -180,10 +184,25 @@ function App({
     setError(undefined)
     setToast(undefined)
     if (page !== next) setFilter('all')
+    setVisits([])
     setPage(next)
     setShared(false)
     if (next === 'community' && !updating.current) load()
     if (next === 'day') setDate(lastDay.current)
+    window.scrollTo({ top: 0 })
+  }
+  function visitProfile(id?: Account) {
+    if (updating.current) return
+    setToast(undefined)
+    if (id) {
+      setModal(undefined)
+      if (id === visit?.id) return
+      setVisits([...visits, { id, from: modal }])
+    } else {
+      setVisits(visits.slice(0, -1))
+      setModal(visit?.from)
+    }
+    load()
     window.scrollTo({ top: 0 })
   }
   function selectDay(next: string, rowId?: string) {
@@ -477,7 +496,7 @@ function App({
         joined ? { kind: 'item', id: joined.id, focus: true } : undefined,
       )
     }
-    if (a.type === 'rename') saved('Имя сохранено')
+    if (a.type === 'rename') saved(a.avatar ? 'Профиль сохранён' : 'Имя сохранено')
     if (a.type === 'archive') saved(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
   }
   if (!state)
@@ -527,9 +546,7 @@ function App({
       {state.space === 'demo' ? (
         <img src="/avatar.svg" alt="" />
       ) : (
-        <span className="initial">
-          {graphemes?.segment(state.name).containing(0)?.segment ?? Array.from(state.name)[0]}
-        </span>
+        <Avatar name={state.name} avatar={state.avatar} />
       )}
       <span className="desktop-only">
         <b>{state.name}</b>
@@ -634,8 +651,16 @@ function App({
       <main>
         <header>
           <div className="heading">
-            <div className="page-title">
-              <h1>{day && !selected ? formatDay(date) : pages[page]}</h1>
+            <div className={page === 'community' ? 'page-title community-title' : 'page-title'}>
+              <h1>
+                {visit
+                  ? visit.id === state.space
+                    ? 'Как меня видят'
+                    : 'Профиль'
+                  : day && !selected
+                    ? formatDay(date)
+                    : pages[page]}
+              </h1>
               {state.space === 'demo' && (
                 <button
                   className="mobile-only demo-tag"
@@ -719,17 +744,19 @@ function App({
         {page === 'items' && (
           <Library key={state.space} {...actions} filter={filter} setFilter={setFilter} add={addFirst} />
         )}
-        {page === 'challenges' && (
-          <Challenges
-            {...actions}
-            act={act}
-            shared={shared}
-            selectShared={setShared}
-            refresh={() => load()}
-            show={showChallenge}
-            preview={(draft) => setModal({ type: 'publishPublic', draft, request: requestId() })}
-            editDraft={(draft) => setModal({ type: 'challenge', draft })}
-          />
+        {basePage === 'challenges' && (!visit || shared) && (
+          <div hidden={!!visit}>
+            <Challenges
+              {...actions}
+              act={act}
+              shared={shared}
+              selectShared={setShared}
+              refresh={() => load()}
+              show={showChallenge}
+              preview={(draft) => setModal({ type: 'publishPublic', draft, request: requestId() })}
+              editDraft={(draft) => setModal({ type: 'challenge', draft })}
+            />
+          </div>
         )}
         {page === 'stats' && <Stats state={state} />}
         {page === 'community' && state.space !== 'demo' && (
@@ -737,6 +764,9 @@ function App({
             key={state.space}
             space={state.space}
             name={state.name}
+            avatar={state.avatar}
+            profile={visit?.id}
+            visit={visitProfile}
             today={state.today}
             challenges={state.publicChallenges}
             showChallenge={showChallenge}
@@ -820,6 +850,7 @@ function App({
           {modal.type === 'publicDetails' && (
             <PublicDetails
               id={modal.challenge}
+              visit={visitProfile}
               state={state}
               act={act}
               open={actions.open}
@@ -833,6 +864,7 @@ function App({
               failure={saveFailure}
               save={act}
               switchSpace={load}
+              preview={() => state.space !== 'demo' && visitProfile(state.space)}
               logout={logout}
             />
           )}

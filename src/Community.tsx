@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, RefreshCw, Search, UsersRound } from 'lucide-react'
-import { canStart, type Account, type PublicChallenge } from '../shared/model.js'
-import type { CommunityAction, CommunityState, Member } from '../shared/community.js'
+import { ArrowLeft, Eye, RefreshCw, Search, UsersRound } from 'lucide-react'
+import { canStart, type Account, type AvatarName, type PublicChallenge } from '../shared/model.js'
+import type { CommunityAction, CommunityState, Member, PublicProfile } from '../shared/community.js'
 import { call, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
-import { Tabs } from './ui.js'
+import { Avatar, Tabs } from './ui.js'
 import { Feed, type Ideas } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
 import './community.css'
@@ -24,44 +24,78 @@ function relationship(person: Member) {
 
 type Changes = { busy: boolean; change: (action: CommunityAction) => void }
 
+function Follow({ person, busy, change }: Changes & { person: Member }) {
+  return (
+    <button
+      className={person.following ? 'secondary' : 'primary'}
+      disabled={busy}
+      onClick={() => change({ type: 'follow', target: person.id, following: !person.following })}
+    >
+      {person.following ? 'Отписаться' : 'Подписаться'}
+    </button>
+  )
+}
+
+function MemberCard({ info, person, busy, change }: Changes & { info: PublicProfile; person?: Member }) {
+  return (
+    <section className="card member-card" aria-label="Публичный профиль">
+      <div className="post-author">
+        <Avatar name={info.name} avatar={info.avatar} />
+        <div className="grow">
+          <h2>{info.name}</h2>
+          <small>{info.id === 'personal' ? 'Владелец Mac' : shortId(info.id)}</small>
+          {person && relationship(person) && (
+            <small className="community-status">{relationship(person)}</small>
+          )}
+        </div>
+      </div>
+      <dl className="member-counts">
+        <div>
+          <dt>Друзья</dt>
+          <dd>{info.friends}</dd>
+        </div>
+        <div>
+          <dt>Подписки</dt>
+          <dd>{info.following}</dd>
+        </div>
+        <div>
+          <dt>Подписчики</dt>
+          <dd>{info.followers}</dd>
+        </div>
+      </dl>
+      {person ? (
+        <Follow person={person} busy={busy} change={change} />
+      ) : (
+        <small className="preview-hint">
+          <Eye size={18} />
+          <span>Публичный вид. Личный план, история и очки видны только вам.</span>
+        </small>
+      )}
+    </section>
+  )
+}
+
 function Person({
   person,
   open,
   busy,
   change,
-}: Changes & { person: Member; open?: (id: Account) => void }) {
-  const identity = (
-    <>
-      <span aria-hidden="true" className="initial">
-        {Array.from(person.name)[0]}
-      </span>
-      <span className="grow">
-        <strong>{person.name}</strong>
-        <small>{person.id === 'personal' ? 'Владелец Mac' : shortId(person.id)}</small>
-        {relationship(person) && <small className="community-status">{relationship(person)}</small>}
-      </span>
-    </>
-  )
+}: Changes & { person: Member; open: (id: Account) => void }) {
   return (
     <article aria-label={person.name}>
-      {open ? (
-        <button
-          className="post-author grow left"
-          aria-label={'Записи · ' + person.name}
-          onClick={() => open(person.id)}
-        >
-          {identity}
-        </button>
-      ) : (
-        <div className="post-author grow">{identity}</div>
-      )}
       <button
-        className={person.following ? 'secondary' : 'primary'}
-        disabled={busy}
-        onClick={() => change({ type: 'follow', target: person.id, following: !person.following })}
+        className="post-author grow left"
+        aria-label={'Профиль · ' + person.name}
+        onClick={() => open(person.id)}
       >
-        {person.following ? 'Отписаться' : 'Подписаться'}
+        <Avatar name={person.name} avatar={person.avatar} />
+        <span className="grow">
+          <strong>{person.name}</strong>
+          <small>{person.id === 'personal' ? 'Владелец Mac' : shortId(person.id)}</small>
+          {relationship(person) && <small className="community-status">{relationship(person)}</small>}
+        </span>
       </button>
+      <Follow person={person} busy={busy} change={change} />
     </article>
   )
 }
@@ -145,39 +179,51 @@ function People({
 const sections = { feed: 'Лента', people: 'Люди', mine: 'Мои записи' }
 export function Community({
   space,
+  profile,
+  visit,
   challenges,
   showChallenge,
   refreshChallenges,
   ideas,
   name,
+  avatar,
   today,
   habits,
   token,
   expired,
 }: {
   space: Account
+  profile?: Account
+  visit: (id?: Account) => void
   challenges: PublicChallenge[]
   showChallenge: (id: string) => void
   refreshChallenges: () => void
   ideas: Ideas
   name: string
+  avatar?: AvatarName
   today: string
   habits: () => void
   token?: string
   expired?: () => void
 }) {
   const [section, select] = useState<keyof typeof sections>('feed')
-  const [profile, show] = useState<Account>()
   const author = profile ?? (section === 'mine' ? space : undefined)
-  const [snapshot, setSnapshot] = useState<{ author?: Account; data: CommunityState }>()
-  const data = snapshot?.author === author ? snapshot?.data : undefined
+  const [snapshot, setSnapshot] = useState<CommunityState>()
+  const current = snapshot?.profile?.id === profile ? snapshot : undefined
+  const data =
+    current && !profile && section === 'mine'
+      ? { ...current, posts: current.posts.filter((post) => post.author === space) }
+      : current
+  const info = data?.profile
   const person = data?.people.find((p) => p.id === profile)
   const following = new Set(data?.people.filter((p) => p.following).map((p) => p.id))
-  const announcements = challenges.filter((c) =>
-    author
-      ? c.author.id === author
-      : (c.author.id === space || following.has(c.author.id)) && canStart(c, today),
-  )
+  const announcements =
+    info?.created ??
+    challenges.filter((c) =>
+      author
+        ? c.author.id === author
+        : (c.author.id === space || following.has(c.author.id)) && canStart(c, today),
+    )
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const sequence = useRef(0)
@@ -185,8 +231,7 @@ export function Community({
 
   function open(id?: Account) {
     if (busy) return
-    window.scrollTo({ top: 0 })
-    show(id)
+    visit(id)
   }
 
   async function update(action?: CommunityAction) {
@@ -197,10 +242,10 @@ export function Community({
       setBusy(true)
     }
     try {
-      const path = 'community?space=' + space + (author ? '&author=' + encodeURIComponent(author) : '')
+      const path = 'community?space=' + space + (profile ? '&author=' + encodeURIComponent(profile) : '')
       const state = await call<CommunityState>(path, action, token)
       if (sequence.current !== id) return
-      setSnapshot({ data: state, author })
+      setSnapshot(state)
       setError('')
     } catch (e) {
       if (sequence.current !== id) return
@@ -223,7 +268,12 @@ export function Community({
       writing.current = false
       watcher.stop()
     }
-  }, [space, token, author])
+  }, [space, token, profile])
+  // A local edit (e.g. withdrawing a challenge from a participant's page)
+  // updates the plan immediately. Re-read the public projection as well.
+  useEffect(() => {
+    if (profile && info) update()
+  }, [challenges])
 
   return (
     <div className="stack">
@@ -262,24 +312,43 @@ export function Community({
           </button>
         </div>
       )}
-      {person && (
-        <div className="community-list">
-          <Person person={person} busy={busy} change={update} />
-        </div>
+      {!profile && section === 'mine' && (
+        <button className="secondary" disabled={busy} onClick={() => open(space)}>
+          <Eye size={18} />
+          Как меня видят
+        </button>
       )}
+      {info && <MemberCard info={info} person={person} busy={busy} change={update} />}
       {snapshot && section === 'people' && (
-        <div hidden={!!profile}>
-          <People people={snapshot.data.people} busy={busy} change={update} open={open} />
+        <div hidden={!!profile || !data}>
+          <People people={snapshot.people} busy={busy} change={update} open={open} />
         </div>
       )}
       {data && (section !== 'people' || profile) && (
         <>
           {announcements.length > 0 && (
-            <ChallengeAnnouncements entries={announcements} show={showChallenge} />
+            <ChallengeAnnouncements
+              key={'created-' + profile}
+              entries={announcements}
+              title={info ? 'Созданные челленджи' : undefined}
+              show={profile === space ? undefined : showChallenge}
+            />
           )}
-          {(data.posts.length > 0 || !announcements.length) && (
+          {info && info.participating.length > 0 && (
+            <ChallengeAnnouncements
+              key={'joined-' + profile}
+              title="Участие в челленджах"
+              entries={info.participating}
+              show={profile === space ? undefined : showChallenge}
+            />
+          )}
+          {info && !data.posts.length && !announcements.length && !info.participating.length && (
+            <p className="card">Пока нет открытых публикаций или общих челленджей.</p>
+          )}
+          {info && data.posts.length > 0 && <h3>Достижения · {data.posts.length}</h3>}
+          {(data.posts.length > 0 || (!info && !announcements.length)) && (
             <Feed
-              key={author ?? 'feed'}
+              key={profile ?? section}
               data={data}
               ideas={ideas}
               busy={busy}
@@ -288,6 +357,7 @@ export function Community({
               space={space}
               author={author}
               name={name}
+              avatar={avatar}
               today={today}
               habits={habits}
               people={() => select('people')}

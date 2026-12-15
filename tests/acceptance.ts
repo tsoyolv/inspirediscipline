@@ -157,7 +157,14 @@ async function checkTotals(p: Page, count: number, score: number) {
   assert.equal(await p.getByText('Всего очков').locator('b').textContent(), String(score))
 }
 
-async function verify(p: Page, person: Person, owner: string, copied = false, joined = false) {
+async function verify(
+  p: Page,
+  person: Person,
+  owner: string,
+  copied = false,
+  joined = false,
+  firstVisit = false,
+) {
   const expected = [person.habit, person.task, person.challenge]
   if (copied) expected.push(copiedHabit)
   if (joined) expected.push(publicTitle)
@@ -193,6 +200,27 @@ async function verify(p: Page, person: Person, owner: string, copied = false, jo
   await tap(p, 'Мой профиль')
   assert.equal(await p.getByLabel('Имя', { exact: true }).inputValue(), person.name)
   assert.equal(await p.locator('.account-id').innerText(), 'Профиль · ' + owner.slice(-8))
+  if (person === people[0]) {
+    await tap(p, 'Выбрать аватар')
+    if (firstVisit) {
+      assert.equal(await button(p, 'Солнце').getAttribute('aria-pressed'), 'false')
+      await tap(p, 'Солнце')
+      await p.screenshot({ path: 'test-results/acceptance-avatars.png' })
+      await tap(p, 'Сохранить')
+      await p.getByRole('dialog').waitFor({ state: 'hidden' })
+      await tap(p, 'Мой профиль')
+    } else assert.equal(await button(p, 'Солнце').getAttribute('aria-pressed'), 'true')
+    await p.locator('.mobile-profile [data-avatar=sun] svg').waitFor({ state: 'attached' })
+    await tap(p, 'Как меня видят')
+    await p
+      .getByRole('region', { name: 'Публичный профиль' })
+      .getByRole('heading', { name: person.name })
+      .waitFor()
+    await p.locator('.member-card [data-avatar=sun] svg').waitFor()
+    assert.ok(!(await p.locator('main').innerText()).includes(person.task))
+    await tap(p, 'Назад')
+    await p.getByRole('dialog', { name: 'Личный профиль' }).waitFor()
+  }
   await tap(p, 'Закрыть')
 }
 
@@ -210,6 +238,17 @@ async function checkConnections(phones: Page[], owners: string[], returning: boo
     await search.fill(i ? owners[1 - i].slice(-8) : other.name.toUpperCase())
     await person.waitFor()
     assert.equal(await list.getByRole('article').count(), 1)
+    if (i === 1) {
+      await person.getByRole('button', { name: 'Профиль · ' + other.name }).tap()
+      const card = phone.getByRole('region', { name: 'Публичный профиль' })
+      await card.getByRole('heading', { name: other.name }).waitFor()
+      await card.locator('[data-avatar=sun] svg').waitFor()
+      await card.getByText(owners[0].slice(-8)).waitFor()
+      assert.ok(!(await phone.locator('main').innerText()).includes(other.task))
+      await tap(phone, 'Назад')
+      await person.waitFor()
+      assert.equal(await search.inputValue(), owners[0].slice(-8))
+    }
     if (returning) {
       await person.getByText(i ? 'Вы подписаны' : 'Вы друзья').waitFor()
       await person.getByRole('button', { name: 'Отписаться' }).tap()
@@ -286,7 +325,10 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     assert.equal(await button(reader, 'Поддерживаю').getAttribute('aria-pressed'), 'false')
     await react('Браво', false)
     await react('Огонь')
-    await tap(reader, 'Записи · ' + name)
+    await tap(reader, 'Профиль · ' + name)
+    await reader.getByRole('region', { name: 'Публичный профиль' }).getByText('Вы друзья').waitFor()
+    await post(reader).getByRole('button', { name: 'Огонь', pressed: true }).waitFor()
+    await reader.screenshot({ path: 'test-results/acceptance-profile-feed.png' })
     await tap(reader, 'Назад')
     await post(reader).waitFor()
     await refresh(writer)
@@ -294,7 +336,7 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     // Both participants unfollowed each other after signing in on the opposite browsers.
     // The voluntary publication still exists on its author's profile.
     await tap(reader, 'Люди')
-    await tap(reader, 'Записи · ' + name)
+    await tap(reader, 'Профиль · ' + name)
     await post(reader).waitFor()
     await reader.getByRole('button', { name: 'Огонь', pressed: true }).waitFor()
     await tap(writer, 'Мои записи')
@@ -343,9 +385,20 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     const result = post(writer).getByText('По вашему примеру начал 1 человек')
     await result.waitFor()
     await writer.screenshot({ path: 'test-results/acceptance-start.png' })
+    await tap(writer, 'Как меня видят')
+    await writer.getByRole('region', { name: 'Публичный профиль' }).waitFor()
+    await post(writer).getByLabel('Огонь 1').waitFor()
+    assert.equal(await button(writer, 'Убрать').count(), 0)
+    assert.equal(await button(writer, 'Хочу так же').count(), 0)
+    assert.equal(await result.count(), 0)
+    assert.equal((await refresh(writer))[0].starts, null)
+    await writer.getByRole('region', { name: 'Созданные челленджи' }).getByText(publicTitle).waitFor()
+    await writer.screenshot({ path: 'test-results/acceptance-self-profile.png', fullPage: true })
+    await tap(writer, 'Назад')
+    await result.waitFor()
     await tap(reader, 'Сообщество')
     await tap(reader, 'Люди')
-    await tap(reader, 'Записи · ' + name)
+    await tap(reader, 'Профиль · ' + name)
     await post(reader).waitFor()
     assert.equal((await refresh(reader))[0].starts, null)
     await tap(reader, 'Открыть мою привычку')
@@ -363,10 +416,7 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     assert.deepEqual(await refresh(reader), [])
     // The achievement is gone, the separate invitation on the author's page remains.
     await post(reader).waitFor({ state: 'hidden' })
-    await reader
-      .getByRole('region', { name: 'Приглашения в челленджи' })
-      .getByText(publicTitle)
-      .waitFor()
+    await reader.getByRole('region', { name: 'Созданные челленджи' }).getByText(publicTitle).waitFor()
     await tap(writer, 'Сегодня')
     await writer.getByRole('checkbox', { name: habit, checked: true }).waitFor()
   }
@@ -419,6 +469,15 @@ async function checkPublicChallenges([writer, reader]: Page[], returning: boolea
     await search.fill('воздухе')
     await card(reader).waitFor()
     await snap(reader, 'search')
+    await tap(reader, 'Условия и участники')
+    await tap(reader, 'Профиль автора · ' + people[0].name)
+    await reader.getByRole('region', { name: 'Созданные челленджи' }).getByText(publicTitle).waitFor()
+    await reader.getByRole('region', { name: 'Публичный профиль' }).getByText('Вы друзья').waitFor()
+    await snap(reader, 'author-profile')
+    await tap(reader, 'Назад')
+    await reader.getByRole('dialog').getByText(publicRules).waitFor()
+    await tap(reader, 'Закрыть')
+    assert.equal(await search.inputValue(), 'воздухе')
     await tap(reader, 'Сообщество')
     await reader
       .getByRole('region', { name: 'Приглашения в челленджи' })
@@ -464,6 +523,27 @@ async function checkPublicChallenges([writer, reader]: Page[], returning: boolea
     ),
   )
   await snap(writer, 'author')
+  await tap(writer, 'Профиль участника · ' + people[1].name)
+  const member = writer.getByRole('region', { name: 'Публичный профиль' })
+  await member.getByRole('heading', { name: people[1].name }).waitFor()
+  const participation = writer.getByRole('region', { name: 'Участие в челленджах' })
+  await participation.getByText(publicTitle).waitFor()
+  const text = await writer.locator('main').innerText()
+  for (const hidden of [
+    people[1].habit,
+    people[1].task,
+    people[1].challenge,
+    copiedHabit,
+    'Выполнено 1 из 1',
+    '+3',
+  ])
+    assert.ok(!text.includes(hidden))
+  await snap(writer, 'participant-profile')
+  await participation.getByRole('button', { name: new RegExp(publicTitle) }).tap()
+  await dialog.getByText(publicRules).waitFor()
+  await tap(writer, 'Закрыть')
+  await tap(writer, 'Назад')
+  await dialog.getByText(publicRules).waitFor()
   if (returning) {
     await tap(writer, 'Снять с публикации')
     await tap(writer, 'Отмена')
@@ -608,7 +688,7 @@ try {
       await scan(pair[i], ticket.link)
       if (!owners[i]) await createPlan(pair[i], person)
       owners[i] = ticket.owner
-      await verify(pair[i], person, ticket.owner, false, pair !== phones && i === 1)
+      await verify(pair[i], person, ticket.owner, false, pair !== phones && i === 1, pair === phones)
     }
     assert.notEqual(owners[0], owners[1])
     await checkConnections(pair, owners, pair !== phones)
@@ -648,7 +728,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, private and public challenges, first mark, author and participants, search, feed invitation, withdrawal, preserved 21 points, friendship, follows, achievement previews, reactions, private habit copy, opt-in and withdrawal of consent, post removal, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, private and public challenges, first mark, author and participants, search, feed invitation, withdrawal, preserved 21 points, friendship, follows, public profiles, avatars, private preview, achievement previews, reactions, private habit copy, opt-in and withdrawal of consent, post removal, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {

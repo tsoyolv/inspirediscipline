@@ -29,6 +29,8 @@ export const maxDate = '2199-12-31'
 export const levelSize = 63
 export type Area = keyof typeof areas
 export type SymbolName = (typeof symbols)[number]
+export const avatars = ['plant', 'sun', 'moon', 'heart', 'bike', 'book', 'coffee'] as const
+export type AvatarName = (typeof avatars)[number]
 export type Account = 'personal' | `user-${string}`
 export type Space = 'demo' | Account
 export type Profile = { id: Account; name: string }
@@ -75,6 +77,7 @@ export interface State {
   today: string
   space: Space
   name: string
+  avatar?: AvatarName
   items: Item[]
   recent: { id: string; title: string; date: string; points: Reward }[]
   challenges: LocalChallenge[]
@@ -177,7 +180,12 @@ export type Action =
   | { type: 'joinPublic'; challenge: string }
   | { type: 'setParticipation'; id: string; version: number; active: boolean }
   | { type: 'join'; challenge: string }
-  | { type: 'rename'; name: string; previous: string }
+  | {
+      type: 'rename'
+      name: string
+      previous: string
+      avatar?: { previous: AvatarName | null; value: AvatarName | null }
+    }
 
 export function istanbulDate(now = new Date()) {
   return new Intl.DateTimeFormat('sv-SE', {

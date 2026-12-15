@@ -1,7 +1,19 @@
 import { useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Award, Check, LogOut, PencilLine, Send, Zap } from 'lucide-react'
+import {
+  Archive,
+  ArchiveRestore,
+  Award,
+  Check,
+  ChevronDown,
+  Eye,
+  LogOut,
+  PencilLine,
+  Send,
+  Zap,
+} from 'lucide-react'
 import {
   areas,
+  avatars,
   catalog,
   done,
   entryOn,
@@ -17,11 +29,13 @@ import {
   summary,
   type Action,
   type Area,
+  type AvatarName,
   type Item,
   type Space,
   type State,
 } from '../shared/model.js'
 import {
+  Avatar,
   Bar,
   formatDay,
   formatPlanDate,
@@ -328,6 +342,7 @@ export function Profile({
   failure,
   save,
   switchSpace,
+  preview,
   logout,
 }: {
   state: State
@@ -335,10 +350,15 @@ export function Profile({
   failure?: ReactNode
   save: (a: Action, id: string) => void
   switchSpace: (s: Space) => void
+  preview: () => void
   logout?: () => void
 }) {
   const [previous] = useState(state.name)
   const [name, setName] = useState(previous)
+  const [previousAvatar] = useState(state.avatar)
+  const [avatar, setAvatar] = useState(previousAvatar)
+  const [choosing, choose] = useState(false)
+  const changed = name.trim() !== previous || avatar !== previousAvatar
   const [id] = useState(requestId)
   const error = useFieldError<'name'>()
   const { level, total } = summary(state.items)
@@ -349,7 +369,11 @@ export function Profile({
       onSubmit={(e) => {
         e.preventDefault()
         if (!name.trim()) return error.report('name', 'Введите имя')
-        save({ type: 'rename', name, previous }, id)
+        const change =
+          avatar !== previousAvatar
+            ? { previous: previousAvatar ?? null, value: avatar ?? null }
+            : undefined
+        save({ type: 'rename', name, previous, avatar: change }, id)
       }}
     >
       {demo && (
@@ -397,14 +421,51 @@ export function Profile({
         />
       </label>
       {error.hint('name')}
-      {!demo && <small>Это имя увидят другие участники сообщества. Ваши дела останутся личными.</small>}
+      {!demo && (
+        <>
+          <button
+            type="button"
+            className="split avatar-choice"
+            aria-expanded={choosing}
+            aria-label="Выбрать аватар"
+            onClick={() => choose(!choosing)}
+          >
+            <Avatar avatar={avatar} name={name.trim() || previous} />
+            <span className="grow left">
+              Аватар<small>{avatar ? avatarNames[avatar] : 'Первая буква имени'}</small>
+            </span>
+            <ChevronDown size={18} />
+          </button>
+          {choosing && (
+            <div role="group" aria-label="Ваш аватар" className="avatar-options">
+              {[undefined, ...avatars].map((value) => (
+                <button
+                  type="button"
+                  key={value ?? 'letter'}
+                  aria-pressed={avatar === value}
+                  aria-label={value ? avatarNames[value] : 'Первая буква имени'}
+                  onClick={() => setAvatar(value)}
+                >
+                  <Avatar avatar={value} name={name.trim() || previous} />
+                </button>
+              ))}
+            </div>
+          )}
+          <small>Имя и аватар видны участникам сообщества. Ваши дела останутся личными.</small>
+        </>
+      )}
       <SaveButton
         failure={failure}
         className={demo ? 'secondary' : 'primary'}
-        disabled={busy || !name.trim() || name.trim() === previous}
+        disabled={busy || !name.trim() || !changed}
       >
         {busy ? 'Подождите…' : 'Сохранить'}
       </SaveButton>
+      {!demo && !changed && (
+        <button type="button" className="secondary" disabled={busy} onClick={preview}>
+          <Eye size={18} /> Как меня видят
+        </button>
+      )}
       {state.space === 'personal' && (
         <>
           <hr />
@@ -434,4 +495,13 @@ export function Profile({
       )}
     </form>
   )
+}
+const avatarNames: Record<AvatarName, string> = {
+  plant: 'Росток',
+  sun: 'Солнце',
+  moon: 'Луна',
+  heart: 'Сердце',
+  bike: 'Велосипед',
+  book: 'Книга',
+  coffee: 'Кофе',
 }

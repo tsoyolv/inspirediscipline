@@ -65,12 +65,14 @@
   margin-top: auto;
 }
 .roster {
-  padding: 14px 16px;
+  padding: 4px 16px 14px;
   border-radius: 16px;
   background: var(--subtle);
 }
-.roster > small {
-  margin-top: 6px;
+.roster-author {
+  width: 100%;
+  min-height: 44px;
+  color: var(--primary);
 }
 .roster ul {
   padding: 0;
@@ -81,16 +83,27 @@
   gap: 6px;
 }
 .roster li {
+  min-width: 0;
+  max-width: 100%;
+}
+.roster li button {
+  min-height: 44px;
+  max-width: 100%;
   background: var(--paper);
   padding: 6px 12px;
   border-radius: 12px;
   font-size: 0.875rem;
   font-weight: 720;
 }
-.challenge-announcements button {
+.challenge-announcements .split {
   width: 100%;
   padding-top: 14px;
   gap: 12px;
+}
+.challenge-announcements .text-button {
+  min-height: 44px;
+  width: 100%;
+  margin-top: 6px;
 }
 .challenge-announcements small {
   margin-top: 3px;
@@ -107,6 +120,6 @@
     gap: 10px;
   }
   .public-sheet .roster {
-    padding-block: 10px;
+    padding-block: 0 8px;
   }
 }

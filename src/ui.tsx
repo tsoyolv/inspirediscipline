@@ -34,6 +34,7 @@ import {
   scheduled,
   streak,
   weekdays,
+  type AvatarName,
   type Item,
   type SymbolName,
 } from '../shared/model.js'
@@ -57,6 +58,19 @@ const icons = {
   goal: [Target, 'orange', 'Цель'],
 } as const
 export const iconTitle = (name: SymbolName) => icons[name][2]
+const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ru') : undefined
+export function Avatar({ name, avatar }: { name: string; avatar?: AvatarName }) {
+  const [Picture, style] = avatar ? icons[avatar] : []
+  return (
+    <span className={'initial' + (style ? ' ' + style : '')} data-avatar={avatar} aria-hidden="true">
+      {Picture ? (
+        <Picture size={23} strokeWidth={2} />
+      ) : (
+        (graphemes?.segment(name).containing(0)?.segment ?? Array.from(name)[0])
+      )}
+    </span>
+  )
+}
 export function Icon({ name }: { name: SymbolName }) {
   const [Picture, style] = icons[name]
   return (

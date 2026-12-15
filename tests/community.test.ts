@@ -23,6 +23,158 @@ const habit: Plan = {
   time: '23:45',
 }
 
+test('Публичный профиль показывает числа связей без чужих списков, имя и выбранный аватар', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const alice = await login(db, code(await issue(db, links, { name: 'Аня' })))
+    const bob = await login(db, code(await issue(db, links, { name: 'Борис' })))
+    const unclaimed = await issue(db, links, { name: 'Пока без входа' })
+    const a = access(alice)
+    const b = access(bob)
+    for (const id of ['demo', '', unclaimed.profile.id, 'user-missing'])
+      await assert.rejects(community(db, a, undefined, id), Invalid)
+    const view = async () => await community(db, b, undefined, alice.owner)
+    const empty = {
+      id: alice.owner,
+      name: 'Аня',
+      friends: 1,
+      following: 1,
+      followers: 1,
+      created: [],
+      participating: [],
+    }
+    assert.deepEqual((await view()).profile, empty)
+    assert.deepEqual(await community(db, a, undefined, alice.owner), {
+      profile: empty,
+      posts: [],
+      people: [],
+    })
+    assert.equal((await community(db, a, undefined, 'personal')).profile?.name, 'Организатор')
+    assert.equal((await community(db, a, undefined, 'personal')).profile?.friends, 2)
+    const followed = await community(db, b, follow(alice.owner), alice.owner)
+    assert.deepEqual(followed.profile, { ...empty, followers: 2 })
+    assert.deepEqual(followed.people, [
+      { id: alice.owner, name: 'Аня', following: true, followsYou: false },
+    ])
+    await community(db, a, follow(bob.owner))
+    const rename = {
+      type: 'rename',
+      name: 'Аня',
+      previous: 'Аня',
+      avatar: { previous: null, value: 'sun' },
+    }
+    const key = '2'.repeat(32)
+    assert.equal((await execute(db, today, a, rename, key)).avatar, 'sun')
+    assert.equal((await execute(db, today, a, rename, key)).replayed, true)
+    await assert.rejects(
+      execute(db, today, a, { ...rename, avatar: { previous: null, value: 'plant' } }),
+      EditConflict,
+    )
+    await assert.rejects(
+      execute(db, today, a, { ...rename, avatar: { previous: 'sun', value: 'unknown' } }),
+      Invalid,
+    )
+    await assert.rejects(execute(db, today, 'demo', { ...rename, previous: 'Олег' }), Invalid)
+    const edited = await execute(db, today, a, { type: 'rename', name: 'Яна', previous: 'Аня' })
+    assert.equal(edited.avatar, 'sun')
+    await initialize(db, today)
+    const visible = await view()
+    assert.deepEqual(visible.profile, {
+      ...empty,
+      name: 'Яна',
+      avatar: 'sun',
+      friends: 2,
+      following: 2,
+      followers: 2,
+    })
+    assert.deepEqual(visible.profile, (await community(db, a, undefined, alice.owner)).profile)
+    assert.deepEqual(visible.people, [
+      { id: alice.owner, name: 'Яна', avatar: 'sun', following: true, followsYou: true },
+    ])
+    for (const hidden of [bob.owner, 'personal', unclaimed.profile.id, 'Олег', alice.token])
+      assert.ok(!JSON.stringify(visible).includes(hidden))
+    await execute(db, today, a, { ...rename, previous: 'Яна', avatar: { previous: 'sun', value: null } })
+    assert.deepEqual((await community(db, b, follow(alice.owner, false), alice.owner)).profile, {
+      ...empty,
+      following: 2,
+    })
+  } finally {
+    await db.close()
+  }
+})
+
+test('Создание и участие в профиле относятся только к открытым челленджам. Вид владельца совпадает с публичным', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const alice = await login(db, code(await issue(db, links, { name: 'Лена' })))
+    const bob = await login(db, code(await issue(db, links, { name: 'Лена' })))
+    const a = access(alice)
+    const b = access(bob)
+    const view = async () => (await community(db, b, undefined, alice.owner)).profile!
+    const author = { id: alice.owner, name: 'Лена' }
+    const draft = (title: string) => ({
+      type: 'draft',
+      spec: { plan: { ...habit, title }, description: 'Правила', target: 3 },
+    })
+    const secret = (await execute(db, today, a, draft('Личный черновик'))).createdId!
+    const local = (await execute(db, today, a, draft('Личная цель'))).createdId!
+    await execute(db, today, a, { type: 'publish', id: local, version: 1 })
+    await execute(db, today, a, { type: 'join', challenge: local })
+    const own = (await execute(db, today, a, draft('Вместе читать'))).createdId!
+    const shared = (await execute(db, today, 'personal', draft('Читать чаще'))).createdId!
+    await execute(db, today, a, { type: 'publishPublic', id: own, version: 1 })
+    await execute(db, today, 'personal', { type: 'publishPublic', id: shared, version: 1 })
+    const mine = { id: own, plan: { title: 'Вместе читать', icon: 'book' }, author }
+    const invitation = {
+      id: shared,
+      plan: { title: 'Читать чаще', icon: 'book' },
+      author: { id: 'personal', name: 'Организатор' },
+    }
+    assert.deepEqual((await view()).created, [mine])
+    assert.deepEqual((await view()).participating, [])
+    await execute(db, today, a, { type: 'joinPublic', challenge: own })
+    const joined = await execute(db, today, a, { type: 'joinPublic', challenge: shared })
+    const item = joined.items.find((i) => i.challenge === shared)!
+    const before = await view()
+    assert.deepEqual(before.participating, [invitation, mine])
+    assert.deepEqual(before, (await community(db, a, undefined, alice.owner)).profile)
+    await execute(db, today, a, { type: 'mark', id: item.id, date: today, done: true })
+    assert.deepEqual(await view(), before)
+    const publicResponse = JSON.stringify(await community(db, b, undefined, alice.owner))
+    for (const hidden of [
+      secret,
+      local,
+      ...joined.items.map((i) => i.id),
+      'Личная цель',
+      'Личный черновик',
+      today,
+      habit.time,
+      'days',
+      'log',
+      'points',
+      'target',
+      'time',
+      'version',
+    ])
+      assert.ok(!publicResponse.includes(hidden), hidden)
+    const toggle = { type: 'setParticipation', id: item.id, version: 1, active: false }
+    await execute(db, today, a, toggle)
+    assert.deepEqual((await view()).participating, [mine])
+    await execute(db, today, a, { ...toggle, version: 2, active: true })
+    assert.deepEqual(await view(), before)
+    await execute(db, today, 'personal', { type: 'withdrawPublic', id: shared })
+    assert.deepEqual((await view()).participating, [mine])
+    await execute(db, today, a, { type: 'withdrawPublic', id: own })
+    assert.deepEqual((await view()).participating, [])
+    assert.deepEqual((await view()).created, [])
+    assert.equal((await execute(db, today, a)).items.find((i) => i.id === item.id)!.log.length, 1)
+  } finally {
+    await db.close()
+  }
+})
+
 test('Предпросмотр привязан к своей привычке и числу выполнений. Чужие данные, задачи и демо закрыты', async () => {
   const db = await connect('memory://')
   try {
@@ -155,6 +307,7 @@ test('Хочу так же. Только согласие и реальная о
     const [post] = (await community(db, a)).posts
     const check = async (starts: number | null) => {
       assert.deepEqual((await community(db, a)).posts, [{ ...post, starts }])
+      assert.deepEqual((await community(db, a, undefined, author.owner)).posts, [post])
       assert.deepEqual((await community(db, b, undefined, author.owner)).posts, [post])
       assert.deepEqual((await community(db, 'personal')).posts, [post])
     }

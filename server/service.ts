@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   areas,
+  avatars,
   canStart,
   catalog,
   daily,
@@ -17,6 +18,7 @@ import {
   startChallenge,
   symbols,
   type Action,
+  type AvatarName,
   type ChallengeSpec,
   type Entry,
   type Item,
@@ -89,13 +91,24 @@ const schema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('joinPublic'), challenge: z.uuid().toLowerCase() }),
   z.strictObject({ type: z.literal('setParticipation'), id, version, active: z.boolean() }),
   z.object({ type: z.literal('join'), challenge: text(60) }),
-  z.object({ type: z.literal('rename'), name: text(32), previous: text(32) }),
+  z.object({
+    type: z.literal('rename'),
+    name: text(32),
+    previous: text(32),
+    avatar: z
+      .strictObject({
+        previous: z.enum(avatars).nullable(),
+        value: z.enum(avatars).nullable(),
+      })
+      .optional(),
+  }),
 ])
 
 async function read(q: Query, space: Space, today: string): Promise<State> {
-  const [{ name }] = await q<{ name: string }>('SELECT name FROM yd_profiles WHERE id=$1 FOR UPDATE', [
-    space,
-  ])
+  const [{ name, avatar }] = await q<{ name: string; avatar: AvatarName | null }>(
+    'SELECT name,avatar FROM yd_profiles WHERE id=$1 FOR UPDATE',
+    [space],
+  )
   const items = await q<Item>(
     `SELECT i.id, i.version, title, kind, icon, area, points, days, start_day::text AS date,
     at_time AS time, challenge, i.target, archived, c.rules,
@@ -149,6 +162,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   return {
     today,
     name,
+    ...(avatar && { avatar }),
     space,
     items,
     recent,
@@ -182,7 +196,14 @@ function checkStart(c: ChallengeSpec, today: string) {
 async function apply(q: Query, s: State, a: Action) {
   if (a.type === 'rename') {
     if (s.name !== a.previous) throw new EditConflict('Имя уже изменили. Ваш вариант остался в поле.', s)
-    await q('UPDATE yd_profiles SET name=$1 WHERE id=$2', [a.name, s.space])
+    if (a.avatar && s.space === 'demo') throw new Invalid('Откройте личный профиль для выбора аватара.')
+    if (a.avatar && a.avatar.previous !== (s.avatar ?? null))
+      throw new EditConflict('Аватар уже изменили. Ваш выбор остался в форме.', s)
+    await q('UPDATE yd_profiles SET name=$1, avatar=$3 WHERE id=$2', [
+      a.name,
+      s.space,
+      a.avatar ? a.avatar.value : (s.avatar ?? null),
+    ])
     return
   }
   if (a.type === 'create') {

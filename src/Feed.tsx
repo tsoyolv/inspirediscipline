@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Heart, Send, Sprout, Trash2 } from 'lucide-react'
-import type { Account, Item } from '../shared/model.js'
+import type { Account, AvatarName, Item } from '../shared/model.js'
 import {
   publicName,
   reactionKeys,
@@ -11,7 +11,7 @@ import {
   type Idea,
   type Post,
 } from '../shared/community.js'
-import { formatPlanDate, Icon } from './ui.js'
+import { Avatar, formatPlanDate, Icon } from './ui.js'
 
 export interface Ideas {
   has: (post: string) => boolean
@@ -115,11 +115,13 @@ export function SharePreview({
 function Support({
   post,
   own,
+  preview,
   busy,
   change,
 }: {
   post: Post
   own: boolean
+  preview: boolean
   busy: boolean
   change: (action: CommunityAction) => void
 }) {
@@ -154,10 +156,12 @@ function Support({
           ))}
           {!active.length && <small>Видно всем участникам</small>}
         </div>
-        <button className="text-button muted" disabled={busy} onClick={() => confirm(true)}>
-          <Trash2 size={16} />
-          Убрать
-        </button>
+        {!preview && (
+          <button className="text-button muted" disabled={busy} onClick={() => confirm(true)}>
+            <Trash2 size={16} />
+            Убрать
+          </button>
+        )}
       </div>
     )
   }
@@ -188,6 +192,7 @@ export function Feed({
   data,
   space,
   name,
+  avatar,
   today,
   author,
   busy,
@@ -200,6 +205,7 @@ export function Feed({
   data: CommunityState
   space: Account
   name: string
+  avatar?: AvatarName
   today: string
   author?: Account
   busy: boolean
@@ -230,21 +236,21 @@ export function Feed({
       </div>
     )
   }
-  const names = new Map(data.people.map((person) => [person.id, person.name]))
-  names.set(space, publicName(space, name))
+  const preview = data.profile?.id === space
+  const peopleById = new Map(data.people.map((person) => [person.id, person]))
   return (
     <section className="stack" aria-label="Достижения">
       {data.posts.map((post) => {
         const own = post.author === space
-        const authorName = names.get(post.author) ?? 'Участник'
+        const person =
+          data.profile ?? (own ? { name: publicName(space, name), avatar } : peopleById.get(post.author))
+        const authorName = person?.name ?? 'Участник'
         const heading = (
           <>
-            <span className="initial" aria-hidden="true">
-              {Array.from(authorName)[0]}
-            </span>
+            <Avatar name={authorName} avatar={person?.avatar} />
             <span className="grow">
               <strong>{authorName}</strong>
-              {own && <small>Вы</small>}
+              {own && !preview && <small>Вы</small>}
             </span>
           </>
         )
@@ -256,7 +262,7 @@ export function Feed({
               ) : (
                 <button
                   className="post-author grow left"
-                  aria-label={'Записи · ' + authorName}
+                  aria-label={'Профиль · ' + authorName}
                   onClick={() => open(post.author)}
                 >
                   {heading}
@@ -267,8 +273,8 @@ export function Feed({
               </small>
             </div>
             <Result value={post} />
-            {own && post.starts !== null && <Starts count={post.starts} />}
-            <Support post={post} own={own} busy={busy} change={change} />
+            {own && !preview && post.starts !== null && <Starts count={post.starts} />}
+            <Support post={post} own={own} preview={preview} busy={busy} change={change} />
             {!own && (
               <button
                 className="secondary"
