@@ -21,6 +21,7 @@ import {
   finished,
   goalProgress,
   levelSize,
+  nextPlanned,
   nextStage,
   periodEnded,
   progressThrough,
@@ -63,6 +64,7 @@ export function Details({
   mark,
   item,
   date,
+  plan,
   edit,
   archive,
   share,
@@ -71,6 +73,7 @@ export function Details({
 }: Actions & {
   item: Item
   date: string
+  plan: ProgressActions['plan']
   edit: () => void
   archive: () => void
   share: () => void
@@ -98,6 +101,7 @@ export function Details({
     date <= today &&
     scheduled(item, date) &&
     (!item.challenge || !finished(item) || checked)
+  const upcoming = !canMark && date === today ? nextPlanned([item], today) : undefined
   const from = date > today ? today : date
   const record = habit && personalRecord(item, from, today)
   const returning = date === today ? returnStatus(item, today) : undefined
@@ -263,12 +267,22 @@ export function Details({
           {date !== today ? ' · ' + formatPlanDate(date, today) : ''}
         </button>
       )}
-      {!canMark && !item.archived && !finished(item) && (
-        <p>
-          {periodEnded(item, today)
-            ? 'Период закончился. В календаре можно уточнить отметки за прошедшие дни.'
-            : 'Откройте запланированный день в календаре, чтобы поставить отметку.'}
-        </p>
+      {upcoming ? (
+        <button className="secondary" disabled={busy} onClick={() => plan(upcoming.date, item.id)}>
+          Открыть план на {formatPlanDate(upcoming.date, today)}
+        </button>
+      ) : (
+        !canMark &&
+        !item.archived &&
+        !(item.challenge && finished(item)) && (
+          <p>
+            {periodEnded(item, today)
+              ? 'Период закончился. В календаре можно уточнить отметки за прошедшие дни.'
+              : date > today && scheduled(item, date)
+                ? 'Отметить выполнение можно с ' + formatPlanDate(date, today)
+                : 'Откройте запланированный день в календаре, чтобы поставить отметку.'}
+          </p>
+        )
       )}
       {item.inspiration && (
         <StartSharing
@@ -347,13 +361,14 @@ export function Stats({ state, ...actions }: { state: State } & ProgressActions)
         result={result}
         today={state.today}
         demo={state.space === 'demo'}
-        hasHabit={state.items.some(
-          (i) =>
-            i.kind === 'habit' &&
-            !i.archived &&
-            !periodEnded(i, state.today) &&
-            !(i.challenge && finished(i)),
-        )}
+        upcoming={
+          !result.days.size
+            ? nextPlanned(
+                state.items.filter((i) => i.kind === 'habit' || i.challenge),
+                state.today,
+              )
+            : undefined
+        }
         {...actions}
       />
       <section className="card stack">

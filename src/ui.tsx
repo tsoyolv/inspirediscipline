@@ -4,6 +4,7 @@ import {
   Bike,
   BookOpen,
   BriefcaseBusiness,
+  CalendarDays,
   Check,
   ChevronRight,
   Clock3,
@@ -563,7 +564,10 @@ export function ItemRow({
           role="checkbox"
           aria-checked={checked}
           aria-label={item.title}
-          aria-describedby={stage ? 'stage-' + item.id : undefined}
+          aria-describedby={
+            [stage && 'stage-' + item.id, date > today && 'future-marks'].filter(Boolean).join(' ') ||
+            undefined
+          }
           aria-busy={saving || undefined}
           aria-disabled={busy || saving || undefined}
           onClick={busy || saving ? undefined : (event) => onMark(event.detail === 0)}
@@ -581,7 +585,13 @@ export function ItemRow({
           }
         >
           <span>
-            {saving ? <Hourglass size={16} /> : checked ? <Check size={18} strokeWidth={3.1} /> : null}
+            {saving ? (
+              <Hourglass size={16} />
+            ) : checked ? (
+              <Check size={18} strokeWidth={3.1} />
+            ) : date > today ? (
+              <CalendarDays size={14} aria-hidden="true" />
+            ) : null}
           </span>
         </button>
       ) : (

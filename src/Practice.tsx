@@ -17,7 +17,7 @@ import './practice.css'
 type Summary = ReturnType<typeof practiceSummary>
 export interface ProgressActions {
   open: (item: Item, date: string) => void
-  plan: (date: string) => void
+  plan: (date: string, rowId?: string) => void
   start: () => void
   support: () => void
   share?: () => void
@@ -47,13 +47,18 @@ export function Practice({
   result,
   today,
   demo,
-  hasHabit,
+  upcoming,
   support,
   share,
   open,
   plan,
   start,
-}: ProgressActions & { result: Summary; today: string; demo: boolean; hasHabit: boolean }) {
+}: ProgressActions & {
+  result: Summary
+  today: string
+  demo: boolean
+  upcoming?: { date: string; item: Item }
+}) {
   const dates = Array.from({ length: 14 }, (_, i) => shift(today, i - 13))
   const recent = dates.filter((d) => result.days.has(d)).length
   const candidate = result.returned ?? result.resume
@@ -127,9 +132,15 @@ export function Practice({
         </div>
       ) : (
         !total && (
-          <button className="secondary" onClick={hasHabit ? () => plan(today) : start}>
+          <button
+            className="secondary"
+            onClick={upcoming ? () => plan(upcoming.date, upcoming.item.id) : start}
+          >
             <Sprout size={18} />
-            {hasHabit ? 'К плану на сегодня' : 'Создать первую привычку'}
+            {upcoming
+              ? 'К плану на ' +
+                (upcoming.date === today ? 'сегодня' : formatPlanDate(upcoming.date, today))
+              : 'Создать первую привычку'}
           </button>
         )
       )}

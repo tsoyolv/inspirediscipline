@@ -377,6 +377,25 @@ export function scheduled(item: Item, date: string) {
   if (item.challenge && finished(item) && date > item.log.at(-1)!.date) return false
   return habitDue(scheduleAt(item, date), date)
 }
+
+// From today onward only the current schedule applies. Match the day list:
+// timed items first, then untimed ones, preserving order for equal times.
+export function nextPlanned(items: Item[], today: string) {
+  let next: { item: Item; date: string } | undefined
+  for (const item of items) {
+    if (item.archived || (item.challenge && finished(item))) continue
+    if (item.kind === 'task' && (item.log.length || item.date < today)) continue
+    const date = firstDay(item, done(item, today) ? shift(today, 1) : today)
+    if (date > maxDate || !scheduled(item, date)) continue
+    if (
+      !next ||
+      date < next.date ||
+      (date === next.date && (item.time || '24:00') < (next.item.time || '24:00'))
+    )
+      next = { item, date }
+  }
+  return next
+}
 // Runs in reverse chronological order. The first run may be empty when a
 // scheduled day has passed since the last mark. Older runs survive that gap.
 // `first` is an index into the chronological log, including for past views.

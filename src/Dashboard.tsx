@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import {
   ArrowRight,
+  CalendarDays,
   ChartNoAxesColumn,
   Check,
   ChevronLeft,
@@ -19,10 +20,12 @@ import {
   periodEnded,
   maxDate,
   minDate,
+  nextPlanned,
   overdue,
   scheduleAt,
   scheduled,
   shift,
+  weekday,
   weekdays,
   weekOf,
   type Item,
@@ -38,6 +41,11 @@ export interface Actions {
   mark: (item: Item, date: string, keyboard: boolean, stage?: number) => void
 }
 const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
+const plural = new Intl.PluralRules('ru')
+function plannedCount(n: number) {
+  const form = plural.select(n)
+  return n + (form === 'one' ? ' дело' : form === 'few' ? ' дела' : ' дел')
+}
 export type Filter = keyof typeof modes | 'archived'
 type ListProps<T extends Filter> = Actions & {
   filter: T
@@ -257,24 +265,49 @@ export function Dashboard({
   const { list, n, points } = planForDay(items, date)
   list.sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
   const visible = list.filter((i) => filter === 'all' || i.kind === filter)
+  const upcoming =
+    date === today && !visible.length
+      ? nextPlanned(
+          items.filter((i) => filter === 'all' || i.kind === filter),
+          today,
+        )
+      : undefined
   const saving = new Set(pending.filter((m) => m.date === date).map((m) => m.id))
   const late = date === today && filter !== 'habit' ? items.filter((i) => overdue(i, today)) : []
   return (
     <div className="dashboard">
       <section className="hero">
-        <div className="hero-copy">
-          <span className="hero-label">
-            {n > 0 && n === list.length ? 'Всё выполнено!' : 'Прогресс дня'}
-          </span>
-          <div className="hero-value">
-            {n} <span>из {list.length}</span>
+        {!list.length && upcoming ? (
+          <div className="hero-copy upcoming-summary">
+            <span className="hero-label">Дальше по плану</span>
+            <strong>{formatDay(upcoming.date)}</strong>
+            <span>
+              {formatDay(upcoming.date, { weekday: 'long' })} · {upcoming.date.slice(0, 4)}
+            </span>
           </div>
-          <Bar key={date} n={n} total={list.length} />
-          <span className="earned">
-            <Zap size={16} fill="currentColor" />
-            {points ? '+' + points + ' за день' : date > today ? 'План на день' : '0 за день'}
-          </span>
-        </div>
+        ) : date > today && list.length > 0 ? (
+          <div className="hero-copy upcoming-summary">
+            <span className="hero-label">План на день</span>
+            <strong>{plannedCount(list.length)}</strong>
+            <span id="future-marks">
+              <CalendarDays size={15} aria-hidden="true" /> Отметки с {formatDay(date)}
+            </span>
+          </div>
+        ) : (
+          <div className="hero-copy">
+            <span className="hero-label">
+              {n > 0 && n === list.length ? 'Всё выполнено!' : 'Прогресс дня'}
+            </span>
+            <div className="hero-value">
+              {n} <span>из {list.length}</span>
+            </div>
+            <Bar key={date} n={n} total={list.length} />
+            <span className="earned">
+              <Zap size={16} fill="currentColor" />
+              {points ? '+' + points + ' за день' : date > today ? 'План на день' : '0 за день'}
+            </span>
+          </div>
+        )}
       </section>
       <Week date={date} go={go} items={items} today={today} />
       <section className="card plan">
@@ -294,20 +327,46 @@ export function Dashboard({
             onMark={(keyboard) => mark(i, date, keyboard)}
           />
         ))}
-        {!visible.length && (
-          <div className="empty">
-            <ListChecks size={34} />
+        {upcoming ? (
+          <div className="upcoming-plan">
             <h3>
-              {filter === 'all'
-                ? 'Пока нет дел'
+              {filter === 'task'
+                ? 'На сегодня задач нет'
                 : filter === 'habit'
-                  ? 'Нет привычек на этот день'
-                  : 'Нет задач на этот день'}
+                  ? 'На сегодня привычек нет'
+                  : 'На сегодня дел нет'}
             </h3>
-            <button className="secondary" onClick={add}>
+            <button className="next-plan" onClick={() => go(upcoming.date, upcoming.item.id)}>
+              <Icon name={upcoming.item.icon} />
+              <span className="grow">
+                <strong>{upcoming.item.title}</strong>
+                <span>
+                  {weekdays[weekday(upcoming.date) - 1]}, {formatPlanDate(upcoming.date, today)}
+                  {upcoming.item.time && ' · ' + upcoming.item.time}
+                </span>
+              </span>
+              <ChevronRight size={19} aria-hidden="true" />
+            </button>
+            <button className="text-button" onClick={add}>
               {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}
             </button>
           </div>
+        ) : (
+          !visible.length && (
+            <div className="empty">
+              <ListChecks size={34} />
+              <h3>
+                {filter === 'all'
+                  ? 'Пока нет дел'
+                  : filter === 'habit'
+                    ? 'Нет привычек на этот день'
+                    : 'Нет задач на этот день'}
+              </h3>
+              <button className="secondary" onClick={add}>
+                {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}
+              </button>
+            </div>
+          )
         )}
         {late.length > 0 && (
           <details className="late">

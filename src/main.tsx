@@ -800,6 +800,11 @@ function App({
     if (modal?.type === 'publicDetails') returning.current = modal.place
     setModal(undefined)
   }
+  const openPlan = (day: string, rowId?: string) => {
+    if (modal) close()
+    navigate('day')
+    selectDay(day, rowId)
+  }
   const results = state.space === 'demo' ? [] : state.items.filter(canShareResult)
   const forDate = (day?: string) => (day ? results.filter((i) => entryOn(i, day)) : results)
   const previewResult = (snapshot: Item, from?: Extract<Modal, { type: 'chooseResult' }>) =>
@@ -1015,10 +1020,7 @@ function App({
             support={() => navigate('community')}
             share={offerResults()}
             open={(item, date) => setModal({ type: 'detail', id: item.id, date })}
-            plan={(day) => {
-              navigate('day')
-              selectDay(day)
-            }}
+            plan={openPlan}
             start={() => setModal({ type: 'editor', kind: 'habit' })}
           />
         )}
@@ -1208,6 +1210,7 @@ function App({
               {...actions}
               item={item}
               date={modal.date}
+              plan={openPlan}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
               archive={() =>
                 act(

@@ -106,6 +106,10 @@ export function Editor(props: EditorProps) {
     if (patch.kind || patch.date || patch.days) error.clear('end')
   }
   const habit = plan.kind === 'habit'
+  const first =
+    habit && !challenge && !item && plan.days.length && plan.date >= minDate && plan.date <= maxDate
+      ? firstDay(plan, plan.date)
+      : undefined
   const staged = challenge && habit && byStage
   const goal = staged ? stages.length : habit ? Number(target) : 1
   const deadline = fixed ? (habit ? (end ?? suggestedEnd(plan, date, goal)) : plan.date) : undefined
@@ -462,6 +466,11 @@ export function Editor(props: EditorProps) {
           </div>
         </div>
         {error.hint('date', 'time')}
+        {first && first !== plan.date && first <= maxDate && (
+          <small className="first-plan-date" role="status">
+            Первый день по расписанию · {formatPlanDate(first, date)}
+          </small>
+        )}
         {challenge && fixed && habit && (
           <>
             <label>

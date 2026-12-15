@@ -10,6 +10,7 @@ import {
   habitSeries,
   maxDate,
   minDate,
+  nextPlanned,
   scheduled,
   shift,
   streak,
@@ -44,6 +45,32 @@ function sample(entries: number[], other: Partial<Item> = {}): Item {
     ...other,
   }
 }
+
+test('Ближайший план учитывает дни недели, время, границу года, дату старта и порядок дел', () => {
+  const today = day(3)
+  const fri = sample([], { days: [1, 5] })
+  const morning = sample([], { days: [5], time: '09:00' })
+  const later = sample([], { days: [4, 5], date: day(7), time: '07:00' })
+  const task = sample([], { kind: 'task', days: [], date: day(4), time: '09:00' })
+  assert.equal(nextPlanned([fri], today)?.date, '2027-01-01')
+  assert.equal(nextPlanned([later], today)?.date, day(10))
+  assert.equal(nextPlanned([later, fri, morning, task], today)?.item, morning)
+  assert.equal(nextPlanned([task, later, fri, morning], today)?.item, task)
+  assert.equal(nextPlanned([fri], day(4))?.date, day(4))
+  assert.equal(nextPlanned([sample([4], { days: [1, 5] })], day(4))?.date, day(7))
+})
+
+test('Ближайший план пропускает архив, старые задачи, завершённые и истёкшие челленджи и даты за пределами календаря', () => {
+  const expired = sample([], { days: [1], challenge: 'closed', rules: { end: day(4), onMiss: 'keep' } })
+  const completed = sample([0], { challenge: 'done', target: 1 })
+  const archived = sample([], { archived: true })
+  const task = sample([], { kind: 'task', days: [] })
+  const done = sample([3], { kind: 'task', days: [], date: day(3) })
+  assert.equal(nextPlanned([archived, expired, completed, task, done], day(3)), undefined)
+  assert.equal(nextPlanned([sample([], { days: [1] })], maxDate), undefined)
+  const regular = sample([0], { target: 1 })
+  assert.equal(nextPlanned([regular], day(3))?.date, day(3))
+})
 
 test('Несколько дел за день дают один день практики. Разовая задача добавляет только опыт', () => {
   const task = sample([0], { kind: 'task', days: [], target: 1 })

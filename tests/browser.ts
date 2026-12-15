@@ -9,6 +9,7 @@ import { checkSchedule } from './schedule-browser.js'
 import { checkRules } from './rules-browser.js'
 import { checkStages } from './stages-browser.js'
 import { checkWelcome } from './welcome-browser.js'
+import { checkUpcoming } from './upcoming-browser.js'
 import { checkResults } from './result-browser.js'
 import { checkGratitude } from './gratitude-browser.js'
 import { checkDiscovery } from './discovery-browser.js'
@@ -65,6 +66,7 @@ try {
   await checkGratitude(browser, snap)
   await checkResults(browser, snap)
   await checkWelcome(browser, snap)
+  await checkUpcoming(browser, snap)
   await checkStages(browser, snap)
   await checkDiscipline(browser, snap)
   await checkPractice(browser, snap)
