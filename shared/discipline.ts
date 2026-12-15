@@ -9,7 +9,7 @@ export interface Discipline {
   today: string
   me: Score & Visibility
   people: (Score & { friend: boolean })[]
-  impact: { starts: number; participants: number; reactions: number }
+  impact: { starts: number; thanks: number; participants: number; reactions: number }
 }
 
 // Filter before assigning positions. Equal scores share a place, so e.g.

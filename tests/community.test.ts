@@ -326,7 +326,7 @@ test('Хочу так же. Только согласие и реальная о
     const copy = created.items[0]
     assert.equal(copy.id, created.createdId)
     assert.notEqual(copy.id, id)
-    assert.deepEqual(copy.inspiration, source)
+    assert.deepEqual(copy.inspiration, { ...source, version: 1 })
     assert.deepEqual(copy.log, [])
     assert.equal(copy.challenge, null)
     assert.equal(copy.title, plan.title)
@@ -336,7 +336,7 @@ test('Хочу так же. Только согласие и реальная о
       execute(db, today, b, { ...create, source: { ...source, post: post.id.toUpperCase() } }),
       EditConflict,
     )
-    const toggle = { type: 'setStartSharing', id: copy.id, shareStart: true }
+    const toggle = { type: 'setStartSharing', id: copy.id, shareStart: true, version: 1 }
     await assert.rejects(execute(db, today, a, toggle), Invalid)
     await assert.rejects(execute(db, today, a, { ...toggle, id }), Invalid)
     const first = { ...mark, id: copy.id }
@@ -362,7 +362,8 @@ test('Хочу так же. Только согласие и реальная о
     await execute(db, today, 'personal', { ...mark, id: other.createdId })
     await check(2)
     await execute(db, today, b, { type: 'archive', id: copy.id, archived: true })
-    await execute(db, today, b, { ...toggle, shareStart: false })
+    await execute(db, today, b, { ...toggle, shareStart: false, version: 2 })
+    await assert.rejects(execute(db, today, b, toggle), EditConflict)
     await check(1)
     await community(db, a, { type: 'withdraw', post: post.id })
     const after = await execute(db, today, b, create, key)

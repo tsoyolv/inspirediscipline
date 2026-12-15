@@ -488,6 +488,7 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     assert.equal((await refresh(reader))[0].starts, null)
     await tap(reader, 'Открыть мою привычку')
     await reader.getByRole('dialog').getByText(copiedHabit, { exact: true }).waitFor()
+    assert.equal(await button(reader, 'Поблагодарить автора').count(), 0)
     assert.ok(await consent.isChecked())
     await consent.tap()
     await reader.getByRole('dialog').waitFor({ state: 'hidden' })

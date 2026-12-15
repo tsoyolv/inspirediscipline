@@ -979,6 +979,8 @@ dialog::backdrop {
 }
 .sheet-heading h2 {
   font-size: 1.375rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sheet form {
   gap: 14px;

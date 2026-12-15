@@ -1,0 +1,39 @@
+.thanks-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff4e2;
+  color: #804614;
+  overflow-wrap: anywhere;
+}
+.thanks-card strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+}
+.thanks-card p,
+.thanks-card small {
+  color: #754920;
+}
+.thanks-card .text-button {
+  min-height: 44px;
+  margin-top: 3px;
+  background: var(--paper);
+  border-radius: 12px;
+}
+.thanks-preview {
+  overflow-wrap: anywhere;
+}
+.thanks-preview h3 {
+  margin-block: 4px;
+}
+.thanks-preview .text-button {
+  min-height: 44px;
+}
+.thanks-preview .primary,
+.thanks-preview .secondary {
+  padding: 10px 12px;
+}

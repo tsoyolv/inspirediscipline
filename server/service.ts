@@ -33,6 +33,7 @@ import {
 import { insert, type Database, type Query } from './db.js'
 import { publicChallenges } from './challenges.js'
 import { welcome } from './welcome.js'
+import { publicName } from '../shared/community.js'
 
 export class Invalid extends Error {}
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -83,7 +84,8 @@ const schema = z.discriminatedUnion('type', [
     plan,
     source: z.strictObject({ post: z.uuid().toLowerCase(), shareStart: z.boolean() }).optional(),
   }),
-  z.strictObject({ type: z.literal('setStartSharing'), id, shareStart: z.boolean() }),
+  z.strictObject({ type: z.literal('setStartSharing'), id, shareStart: z.boolean(), version }),
+  z.strictObject({ type: z.literal('setThanks'), id, post: z.uuid(), version, sent: z.boolean() }),
   z.object({ type: z.literal('edit'), id, version, plan }),
   z.object({ type: z.literal('moveToToday'), id, date }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
@@ -126,19 +128,26 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     [space],
   )
   const items = await q<Item>(
-    `SELECT i.id, i.version, title, kind, icon, area, points, days, start_day::text AS date,
-    at_time AS time, challenge, i.target, archived, c.rules,
+    `SELECT i.id, i.version, i.title, i.kind, i.icon, i.area, i.points, i.days, i.start_day::text AS date,
+    i.at_time AS time, i.challenge, i.target, i.archived, c.rules,
     CASE WHEN c.audience IN ('public','withdrawn') THEN
       json_build_object('description',c.description,'closed',c.audience='withdrawn') END AS "sharedChallenge",
     CASE WHEN ins.post IS NOT NULL THEN
-      json_build_object('post',ins.post,'shareStart',ins.share_start) END AS inspiration,
+      json_build_object('post',ins.post,'shareStart',ins.share_start,'version',ins.start_version) END AS inspiration,
+    CASE WHEN ins.thanked OR (ins.post IS NOT NULL AND NOT i.archived AND
+      (SELECT max(e.day) - min(e.day) FROM yd_entries e
+        WHERE e.item=i.id AND e.day BETWEEN ins.adopted_on AND $2) >= 7)
+      THEN json_build_object('title',origin.title,'sent',ins.thanked,'version',ins.thanks_version,
+        'author',json_build_object('id',creator.id,'name',creator.name)) END AS gratitude,
     EXISTS (SELECT 1 FROM yd_posts p
       WHERE p.author=i.owner AND p.item=i.id
         AND p.total=(SELECT count(*) FROM yd_entries e WHERE e.item=i.id)) AS "publishedResult"
     FROM yd_items i LEFT JOIN yd_inspirations ins ON ins.item=i.id AND ins.member=i.owner
+    LEFT JOIN yd_posts origin ON origin.id=ins.post
+    LEFT JOIN yd_profiles creator ON creator.id=origin.author
     LEFT JOIN yd_challenges c ON c.id::text=i.challenge
     WHERE i.owner=$1 ORDER BY i.seq`,
-    [space],
+    [space, today],
   )
   // Keep the per-item logs chronological. Reading the tail backwards gives
   // newest marks first within each day, with the original item order for legacy ties.
@@ -152,6 +161,11 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   for (const item of items) {
     if (!item.publishedResult) delete item.publishedResult
     if (!item.inspiration) delete item.inspiration
+    if (!item.gratitude) delete item.gratitude
+    else {
+      const { author } = item.gratitude
+      author.name = publicName(author.id, author.name)
+    }
     if (!item.sharedChallenge) delete item.sharedChallenge
     if (!item.rules) delete item.rules
     item.log = []
@@ -252,12 +266,10 @@ async function apply(q: Query, s: State, a: Action) {
     const createdId = await insert(q, s.space, a.plan)
     // The author may have withdrawn their post while the reader was editing.
     if (post)
-      await q('INSERT INTO yd_inspirations (item,post,member,share_start) VALUES ($1,$2,$3,$4)', [
-        createdId,
-        source.post,
-        s.space,
-        source.shareStart,
-      ])
+      await q(
+        'INSERT INTO yd_inspirations (item,post,member,share_start,adopted_on) VALUES ($1,$2,$3,$4,$5)',
+        [createdId, source.post, s.space, source.shareStart, s.today],
+      )
     return { createdId }
   }
   if (a.type === 'draft') {
@@ -353,12 +365,30 @@ async function apply(q: Query, s: State, a: Action) {
   }
   const i = s.items.find((item) => item.id === a.id)
   if (!i) throw new Invalid('Дело не найдено')
-  if (a.type === 'setStartSharing') {
+  if (a.type === 'setThanks') {
+    const current = i.gratitude
+    if (s.space === 'demo' || !current || i.inspiration?.post !== a.post)
+      throw new EditConflict('Благодарность недоступна. Проверьте привычку и исходную запись.', s)
+    if (a.sent === current.sent) return
+    // A delayed send must not override a newer withdrawal on another device.
     const updated = await q(
-      'UPDATE yd_inspirations SET share_start=$3 WHERE item=$1 AND member=$2 RETURNING item',
-      [i.id, s.space, a.shareStart],
+      `UPDATE yd_inspirations SET thanked=$1, thanks_version=thanks_version+1
+       WHERE item=$2 AND member=$3 AND post=$4 AND thanks_version=$5 RETURNING item`,
+      [a.sent, i.id, s.space, a.post, a.version],
     )
-    if (!updated.length) throw new Invalid('Запись недоступна. Ваш старт виден только вам.')
+    if (!updated.length) throw new EditConflict('Благодарность изменилась. Откройте привычку заново.', s)
+    return
+  }
+  if (a.type === 'setStartSharing') {
+    if (!i.inspiration) throw new Invalid('Запись недоступна. Ваш старт виден только вам.')
+    if (i.inspiration.shareStart === a.shareStart) return
+    const updated = await q(
+      `UPDATE yd_inspirations SET share_start=$3, start_version=start_version+1
+       WHERE item=$1 AND member=$2 AND start_version=$4 RETURNING item`,
+      [i.id, s.space, a.shareStart, a.version],
+    )
+    if (!updated.length)
+      throw new EditConflict('Учёт старта изменился. Проверьте согласие в привычке.', s)
     return
   }
   if (a.type === 'shareAchievement') {

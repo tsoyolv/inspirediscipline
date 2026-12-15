@@ -228,24 +228,39 @@ test('Автор видит лишь подтверждённые старты �
       .createdId!
     await reader.mark(id)
     await reader.social({ type: 'react', post, reaction: 'heart' })
-    assert.deepEqual((await writer.read()).impact, { starts: 0, participants: 0, reactions: 1 })
-    const consent = { type: 'setStartSharing', id, shareStart: true }
+    assert.deepEqual((await writer.read()).impact, {
+      starts: 0,
+      thanks: 0,
+      participants: 0,
+      reactions: 1,
+    })
+    const consent = { type: 'setStartSharing', id, shareStart: true, version: 1 }
     await reader.act(consent)
     await reader.mark(id, -1)
     await reader.social({ type: 'react', post, reaction: 'fire' })
     const data = await writer.read()
-    assert.deepEqual(data.impact, { starts: 1, participants: 0, reactions: 1 })
+    assert.deepEqual(data.impact, { starts: 1, thanks: 0, participants: 0, reactions: 1 })
     assert.ok(!JSON.stringify(data).includes(reader.id))
-    assert.deepEqual((await reader.read()).impact, { starts: 0, participants: 0, reactions: 0 })
-    await reader.act({ ...consent, shareStart: false })
+    assert.deepEqual((await reader.read()).impact, {
+      starts: 0,
+      thanks: 0,
+      participants: 0,
+      reactions: 0,
+    })
+    await reader.act({ ...consent, shareStart: false, version: 2 })
     assert.equal((await writer.read()).impact.starts, 0)
-    await reader.act(consent)
+    await reader.act({ ...consent, version: 3 })
     await reader.mark(id, 0, false)
     await reader.mark(id, -1, false)
     assert.equal((await writer.read()).impact.starts, 0)
     await reader.mark(id)
     await writer.social({ type: 'withdraw', post })
-    assert.deepEqual((await writer.read()).impact, { starts: 0, participants: 0, reactions: 0 })
+    assert.deepEqual((await writer.read()).impact, {
+      starts: 0,
+      thanks: 0,
+      participants: 0,
+      reactions: 0,
+    })
   } finally {
     await db.close()
   }

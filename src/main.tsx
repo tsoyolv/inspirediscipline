@@ -43,6 +43,7 @@ import { DisciplineView, progressTabs } from './Discipline.js'
 import type { Scope } from '../shared/discipline.js'
 import type { Idea } from '../shared/community.js'
 import { ChooseResult, SharePreview } from './Feed.js'
+import { ThanksPreview } from './Gratitude.js'
 import { Editor } from './Editor.js'
 import {
   Avatar,
@@ -93,6 +94,15 @@ type Modal =
   | { type: 'publishPublic'; draft: LocalChallenge; request: string }
   | { type: 'publicDetails'; challenge: string }
   | { type: 'chooseResult'; date?: string }
+  | {
+      type: 'thanks'
+      id: string
+      date: string
+      post: string
+      version: number
+      sent: boolean
+      request: string
+    }
   | { type: 'share'; snapshot: Item; request: string; from?: { type: 'chooseResult'; date?: string } }
   | { type: 'detail'; id: string; date: string }
 type Failure = {
@@ -111,6 +121,8 @@ function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
       return 'Общий челлендж'
     case 'share':
       return 'Предпросмотр записи'
+    case 'thanks':
+      return 'Спасибо за пример'
     case 'chooseResult':
       return 'Выбрать достижение'
     case 'challenge':
@@ -276,6 +288,14 @@ function App({
         if (prev?.refresh) return undefined
         if (!prev?.retry) return prev
         const retry = prev.retry.filter(({ action }) => {
+          if (action.type === 'setStartSharing') {
+            const source = current.items.find((i) => i.id === action.id)?.inspiration
+            return source?.version === action.version && source.shareStart !== action.shareStart
+          }
+          if (action.type === 'setThanks') {
+            const result = current.items.find((i) => i.id === action.id)?.gratitude
+            return result?.version === action.version && result.sent !== action.sent
+          }
           if (action.type === 'shareAchievement')
             return !current.items.some(
               (i) => i.id === action.id && i.publishedResult && i.log.length === action.count,
@@ -430,7 +450,11 @@ function App({
       if (e instanceof PhoneAccessError && expired) return expired()
       if (e instanceof EditConflict) {
         showState(e.current)
-        setError({ message: e.message, conflict: queue.current[0]?.action.type !== 'mark' })
+        const type = queue.current[0]?.action.type
+        setError({
+          message: e.message,
+          conflict: type !== 'mark' && type !== 'setThanks' && type !== 'setStartSharing',
+        })
         return
       }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
@@ -468,7 +492,14 @@ function App({
       )
       return
     }
-    if (a.type === 'setStartSharing') saved(a.shareStart ? 'Настройка старта сохранена' : 'Старт скрыт')
+    if (a.type === 'setStartSharing') {
+      const start = next.items.find((i) => i.id === a.id)?.inspiration
+      notify(start?.shareStart ? 'Настройка старта сохранена' : 'Старт скрыт')
+    }
+    if (a.type === 'setThanks') {
+      const sent = next.items.find((i) => i.id === a.id)?.gratitude?.sent
+      notify(sent ? 'Благодарность отправлена' : 'Благодарность убрана')
+    }
     if (a.type === 'create' || a.type === 'edit') {
       // Reveal a new item even when the user switched kinds in the editor.
       if (a.type === 'create' && filter !== a.plan.kind) setFilter('all')
@@ -608,6 +639,7 @@ function App({
     else setError(undefined)
   }
   const uncertainPost = modal?.type === 'share' && lastFailed?.type === 'shareAchievement'
+  const uncertainThanks = modal?.type === 'thanks' && lastFailed?.type === 'setThanks'
   const alert = error && (
     <div className="alert" role="alert">
       <span>
@@ -634,7 +666,7 @@ function App({
           Повторить
         </button>
       )}
-      {!uncertainPost && (
+      {!uncertainPost && !uncertainThanks && (
         <button
           type="button"
           className="dismiss"
@@ -967,6 +999,26 @@ function App({
             />
           )}
           {modal.type === 'phone' && <Phone />}
+          {modal.type === 'thanks' && (
+            <ThanksPreview
+              current={item?.gratitude}
+              version={modal.version}
+              uncertain={uncertainThanks}
+              back={() => setModal({ type: 'detail', id: modal.id, date: modal.date })}
+              change={() =>
+                act(
+                  {
+                    type: 'setThanks',
+                    id: modal.id,
+                    post: modal.post,
+                    version: modal.version,
+                    sent: !modal.sent,
+                  },
+                  modal.request,
+                )
+              }
+            />
+          )}
           {modal.type === 'chooseResult' && state.space !== 'demo' && (
             <ChooseResult items={forDate(modal.date)} choose={(item) => previewResult(item, modal)} />
           )}
@@ -1026,7 +1078,27 @@ function App({
                     : { type: 'archive', id: item.id, archived: !item.archived },
                 )
               }
-              sharing={(shareStart) => act({ type: 'setStartSharing', id: item.id, shareStart })}
+              sharing={(shareStart) => {
+                if (item.inspiration)
+                  act({
+                    type: 'setStartSharing',
+                    id: item.id,
+                    shareStart,
+                    version: item.inspiration.version,
+                  })
+              }}
+              thank={() => {
+                if (item.inspiration && item.gratitude)
+                  setModal({
+                    type: 'thanks',
+                    id: item.id,
+                    date: modal.date,
+                    post: item.inspiration.post,
+                    version: item.gratitude.version,
+                    sent: item.gratitude.sent,
+                    request: requestId(),
+                  })
+              }}
               share={() => previewResult(item)}
             />
           )}

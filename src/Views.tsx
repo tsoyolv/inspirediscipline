@@ -54,6 +54,7 @@ import { StartSharing } from './Feed.js'
 import { personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
 import { Milestones, Practice, type ProgressActions } from './Practice.js'
 import { StageList } from './Stages.js'
+import { ThankAuthor } from './Gratitude.js'
 
 export function Details({
   state,
@@ -65,6 +66,7 @@ export function Details({
   archive,
   share,
   sharing,
+  thank,
 }: Actions & {
   item: Item
   date: string
@@ -72,6 +74,7 @@ export function Details({
   archive: () => void
   share: () => void
   sharing: (shareStart: boolean) => void
+  thank: () => void
 }) {
   const { today } = state
   const entry = entryOn(item, date)
@@ -261,6 +264,7 @@ export function Details({
       {item.inspiration && (
         <StartSharing shared={item.inspiration.shareStart} busy={busy} change={sharing} />
       )}
+      {item.gratitude && <ThankAuthor result={item.gratitude} busy={busy} review={thank} />}
       {state.space !== 'demo' && canShareResult(item) && (
         <button className="text-button" disabled={busy} onClick={share}>
           <Send size={17} /> Поделиться достижением

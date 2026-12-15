@@ -4,6 +4,7 @@ import {
   ChevronRight,
   EyeOff,
   Heart,
+  HeartHandshake,
   LockKeyhole,
   RefreshCw,
   Sprout,
@@ -270,6 +271,21 @@ function Influence({
           </p>
         </div>
       </div>
+      {impact.thanks > 0 && (
+        <div className="impact-stat">
+          <span className="yellow">
+            <HeartHandshake size={22} />
+          </span>
+          <div>
+            <h3>Благодарностей за пример</h3>
+            <b>{impact.thanks}</b>
+            <p>
+              Люди продолжили привычку спустя неделю и сами решили вас поблагодарить. Отклики видны под
+              вашими записями только вам.
+            </p>
+          </div>
+        </div>
+      )}
       <div className="impact-stat">
         <span className="blue">
           <UsersRound size={22} />

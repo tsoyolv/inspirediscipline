@@ -12,6 +12,7 @@ import {
   type Post,
 } from '../shared/community.js'
 import { Avatar, completionText, formatPlanDate, Icon } from './ui.js'
+import { ReceivedThanks } from './Gratitude.js'
 
 export interface Ideas {
   has: (post: string) => boolean
@@ -177,7 +178,10 @@ function Support({
     if (confirming)
       return (
         <div className="post-confirm">
-          <p>Убрать запись, реакции и число стартов? Личные привычки и отметки сохранятся у всех.</p>
+          <p>
+            Убрать запись, реакции, благодарности и число стартов? Личные привычки и отметки сохранятся у
+            всех.
+          </p>
           <div className="split">
             <button className="text-button muted" disabled={busy} onClick={() => confirm(false)}>
               Отмена
@@ -201,7 +205,7 @@ function Support({
               {reactions[key][0]} <b>{post.totals[key]}</b>
             </span>
           ))}
-          {!active.length && <small>Видно всем участникам</small>}
+          {!active.length && <small>Запись видят все участники</small>}
         </div>
         {!preview && (
           <button className="text-button muted" disabled={busy} onClick={() => confirm(true)}>
@@ -334,6 +338,7 @@ export function Feed({
             </div>
             <Result value={post} />
             {own && !preview && post.starts !== null && <Starts count={post.starts} />}
+            {own && !preview && post.thanks && <ReceivedThanks count={post.thanks} />}
             <Support post={post} own={own} preview={preview} busy={busy} change={change} />
             {!own && (
               <button

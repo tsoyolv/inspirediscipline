@@ -181,6 +181,9 @@ export function community(
            WHERE ins.post=p.id AND ins.share_start
              AND EXISTS (SELECT 1 FROM yd_entries e WHERE e.item=ins.item)
          ) END AS starts,
+         CASE WHEN $2::text IS NULL AND p.author=$1 THEN (
+           SELECT count(*)::int FROM yd_inspirations ins WHERE ins.post=p.id AND ins.thanked
+         ) END AS thanks,
          json_build_object(
            'heart',count(*) FILTER (WHERE r.kind='heart'),
            'fire',count(*) FILTER (WHERE r.kind='fire'),
@@ -195,6 +198,7 @@ export function community(
        GROUP BY p.id ORDER BY p.seq DESC`,
       [me, author],
     )
+    for (const post of posts) if (!post.thanks) delete post.thanks
     if (profile) return { people, posts, profile }
     // A public profile never gets private messages, including its owner's preview.
     const requests = await q<SupportRequest>(

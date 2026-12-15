@@ -62,13 +62,21 @@ export interface Inspiration {
   post: string
   shareStart: boolean
 }
+export interface Gratitude {
+  author: Profile
+  title: string
+  sent: boolean
+  version: number
+}
 export interface Item extends Plan {
   id: string
   version: number
   challenge: string | null
   target: number
   archived: boolean
-  inspiration?: Inspiration
+  inspiration?: Inspiration & { version: number }
+  /** Private preview, available after a week of practice or for revocation. */
+  gratitude?: Gratitude
   /** Private flag for the exact total covered by an existing publication. */
   publishedResult?: true
   sharedChallenge?: { description: string; closed: boolean }
@@ -190,7 +198,8 @@ export const catalog: Challenge[] = [
 ]
 export type Action =
   | { type: 'create'; plan: Plan; source?: Inspiration }
-  | { type: 'setStartSharing'; id: string; shareStart: boolean }
+  | { type: 'setStartSharing'; id: string; shareStart: boolean; version: number }
+  | { type: 'setThanks'; id: string; post: string; version: number; sent: boolean }
   | { type: 'edit'; id: string; version: number; plan: Plan }
   | { type: 'moveToToday'; id: string; date: string }
   | { type: 'archive'; id: string; archived: boolean }

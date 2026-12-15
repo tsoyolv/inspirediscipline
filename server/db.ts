@@ -230,6 +230,18 @@ export async function initialize(db: Database, today: string) {
       member text NOT NULL REFERENCES yd_members, share_start boolean NOT NULL DEFAULT false,
       UNIQUE (post,member)
     )`)
+    await q('ALTER TABLE yd_inspirations ADD COLUMN IF NOT EXISTS adopted_on date')
+    await q(
+      'ALTER TABLE yd_inspirations ADD COLUMN IF NOT EXISTS start_version integer NOT NULL DEFAULT 1',
+    )
+    await q(
+      'ALTER TABLE yd_inspirations ADD COLUMN IF NOT EXISTS thanked boolean NOT NULL DEFAULT false',
+    )
+    await q(
+      'ALTER TABLE yd_inspirations ADD COLUMN IF NOT EXISTS thanks_version integer NOT NULL DEFAULT 1',
+    )
+    // Older copies lack a reliable adoption date. Don't credit pre-adoption history.
+    await q('UPDATE yd_inspirations SET adopted_on=$1 WHERE adopted_on IS NULL', [today])
     await activateMember(q, 'personal')
     // Include people already signed in when the community feature was installed.
     const active = await q<{ owner: Account }>(

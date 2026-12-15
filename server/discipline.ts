@@ -79,6 +79,8 @@ export function discipline(
         (SELECT count(*)::int FROM yd_posts p JOIN yd_inspirations ins ON ins.post=p.id
           WHERE p.author=$1 AND ins.share_start
             AND EXISTS (SELECT 1 FROM yd_entries e WHERE e.item=ins.item)) AS starts,
+        (SELECT count(*)::int FROM yd_posts p JOIN yd_inspirations ins ON ins.post=p.id
+          WHERE p.author=$1 AND ins.thanked) AS thanks,
         (SELECT count(DISTINCT i.owner)::int FROM yd_challenges c
           JOIN yd_items i ON i.challenge=c.id::text AND i.owner<>c.owner AND NOT i.archived
           JOIN yd_members m ON m.owner=i.owner

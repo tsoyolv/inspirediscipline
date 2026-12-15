@@ -22,6 +22,7 @@ export const reactions = {
 } as const
 export type Reaction = keyof typeof reactions
 export const reactionKeys = Object.keys(reactions) as [Reaction, ...Reaction[]]
+export const gratitudeText = 'Спасибо за пример! Прошла неделя, а я продолжаю.'
 
 export interface Achievement {
   title: string
@@ -36,6 +37,8 @@ export interface Post extends Achievement {
   mine: Reaction | null
   /** Only a post's author can see a positive count of consenting starters. */
   starts: number | null
+  /** Private author-only total. The sender does not appear on the post. */
+  thanks?: number
 }
 export type Idea = Pick<Post, 'id' | 'title' | 'icon'>
 export const encouragement = { here: 'Я рядом', believe: 'Верю в тебя', hug: 'Обнимаю' } as const
