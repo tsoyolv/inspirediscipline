@@ -270,11 +270,19 @@ function slots(days: number[], from: string, until: string) {
   )
 }
 
-export function canStart(c: ChallengeSpec, today: string) {
+// A new participant cannot mark days before joining, even in a shared period.
+export function startWindow(c: ChallengeSpec, today: string) {
   const end = c.rules?.end ?? maxDate
   const start = c.plan.date > today ? c.plan.date : today
-  if (c.plan.kind === 'task') return start <= end && (!c.rules?.end || c.plan.date === end)
-  return slots(c.plan.days, start, shift(end, 1)) >= c.target
+  const days =
+    c.plan.kind === 'task'
+      ? Number(start <= end && (!c.rules?.end || c.plan.date === end))
+      : slots(c.plan.days, start, shift(end, 1))
+  return { days, available: days >= c.target }
+}
+
+export function canStart(c: ChallengeSpec, today: string) {
+  return startWindow(c, today).available
 }
 
 export function periodEnded(item: Item, today: string) {

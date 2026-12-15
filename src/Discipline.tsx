@@ -22,14 +22,11 @@ import {
 import type { Account } from '../shared/model.js'
 import { call, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
-import { Avatar, formatPlanDate, Tabs } from './ui.js'
+import { Avatar, days, formatPlanDate, Tabs } from './ui.js'
 import './discipline.css'
 
 export const progressTabs = { personal: 'Личное', ranking: 'Рейтинг', impact: 'Влияние' }
 const circles = { friends: 'Друзья', everyone: 'Все' }
-const plural = new Intl.PluralRules('ru')
-const days = (n: number) =>
-  n + (plural.select(n) === 'one' ? ' день' : plural.select(n) === 'few' ? ' дня' : ' дней')
 
 function Identity({ score, self }: { score: Score; self?: boolean }) {
   return (

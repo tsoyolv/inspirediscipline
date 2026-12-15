@@ -14,6 +14,7 @@ import {
   canStart,
   firstDay,
   startChallenge,
+  startWindow,
   type Account,
   type Action,
   type ChallengeSpec,
@@ -23,7 +24,7 @@ import {
 } from '../shared/model.js'
 import type { ChallengeLink } from '../shared/community.js'
 import { discover, fullCatalog, searchText, type CatalogFilter } from '../shared/discovery.js'
-import { formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
+import { days, formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
 import { shortId } from './session.js'
 import { StageList } from './Stages.js'
 import './public-challenges.css'
@@ -32,27 +33,27 @@ export function Conditions({
   entry,
   today,
   joined,
-  edit,
+  headerAction,
   preview = false,
 }: {
   entry: ChallengeSpec & { id: string }
   today: string
   joined?: Item
-  edit?: ReactNode
+  headerAction?: ReactNode
   preview?: boolean
 }) {
   const end = entry.rules?.end
-  const available = canStart(entry, today)
+  const { available, days: remaining } = startWindow(entry, today)
   const plan = joined ?? (available ? startChallenge(entry.plan, today) : entry.plan)
   const first = firstDay(plan, plan.date)
   return (
     <>
       <div className="split">
-        <Icon name={plan.icon} />
-        <div className="grow">
+        <div className="split">
+          <Icon name={plan.icon} />
           <Points value={plan.points} />
         </div>
-        {edit}
+        {headerAction}
       </div>
       <div>
         <h3 id={preview ? undefined : 'title-' + entry.id}>{plan.title}</h3>
@@ -71,12 +72,14 @@ export function Conditions({
             </b>
           </span>
         )}
-        <span>
-          {plan.kind === 'task' ? (end ? 'Дата для всех' : 'Срок') : 'Первый день'}
-          <b>
-            {formatPlanDate(first, today)} {plan.time}
-          </b>
-        </span>
+        {(joined || available || plan.kind === 'task') && (
+          <span>
+            {plan.kind === 'task' ? (end ? 'Дата для всех' : 'Срок') : 'Первый день'}
+            <b>
+              {formatPlanDate(first, today)} {plan.time}
+            </b>
+          </span>
+        )}
         {plan.kind === 'habit' && (
           <span>
             Цель
@@ -86,6 +89,11 @@ export function Conditions({
                 : entry.target +
                   (new Intl.PluralRules('ru').select(entry.target) === 'few' ? ' раза' : ' раз')}
             </b>
+          </span>
+        )}
+        {!joined && plan.kind === 'habit' && end && end >= today && (
+          <span>
+            Осталось по расписанию<b>{days(remaining)}</b>
           </span>
         )}
         {entry.rules?.onMiss === 'stepBack' && (
@@ -416,17 +424,48 @@ export function PublicDetails({
     )
   return (
     <div className="stack public-sheet">
-      <Conditions entry={entry} today={state.today} joined={joined} />
-      <div className="roster">
-        <button
-          className="roster-author split left"
-          aria-label={'Профиль автора · ' + entry.author.name}
-          id={'author-' + entry.author.id}
-          onClick={(event) => visit(entry.author.id, event.currentTarget)}
-        >
-          <strong className="grow">Автор · {entry.author.name}</strong>
-          <ChevronRight size={17} />
+      <Conditions
+        entry={entry}
+        today={state.today}
+        joined={joined}
+        headerAction={
+          <button
+            className="roster-author split left"
+            aria-label={'Профиль автора · ' + entry.author.name}
+            id={'author-' + entry.author.id}
+            onClick={(event) => visit(entry.author.id, event.currentTarget)}
+          >
+            <strong className="grow">Автор · {entry.author.name}</strong>
+            <ChevronRight size={17} />
+          </button>
+        }
+      />
+      <p>
+        {!entry.rules?.end && 'У каждого свой старт. '}Подтверждение на честном слове.{' '}
+        {entry.rules?.onMiss === 'stepBack'
+          ? 'За пропуск в полночь по Стамбулу снимается один шаг к цели. Личные очки сохраняются.'
+          : 'Пропуски не отнимают очки.'}
+      </p>
+      {joined ? (
+        <button className="primary" onClick={() => open(joined)}>
+          {joined.archived ? 'Открыть в архиве' : 'Мой результат'}
         </button>
+      ) : canStart(entry, state.today) ? (
+        <>
+          <p>Участие, имя и номер профиля увидят все. История отметок остаётся личной.</p>
+          <button className="primary" onClick={() => act({ type: 'joinPublic', challenge: id })}>
+            Вступить и добавить в план
+          </button>
+        </>
+      ) : (
+        <p>Вступление закрыто. Выберите другой челлендж.</p>
+      )}
+      {own && (
+        <button className="text-button muted" onClick={() => ask(true)}>
+          Снять с публикации
+        </button>
+      )}
+      <div className="roster">
         <small>Участников · {entry.participants.length}</small>
         {entry.participants.length > 0 && (
           <ul aria-label="Участники">
@@ -455,32 +494,6 @@ export function PublicDetails({
           </ul>
         )}
       </div>
-      <p>
-        {entry.rules?.end ? 'Даты общие для всех.' : 'У каждого свой старт.'} Подтверждение на честном
-        слове.{' '}
-        {entry.rules?.onMiss === 'stepBack'
-          ? 'За пропуск после полуночи снимается один шаг к цели. Личные очки сохраняются.'
-          : 'Пропуски не отнимают очки.'}
-      </p>
-      {joined ? (
-        <button className="primary" onClick={() => open(joined)}>
-          {joined.archived ? 'Открыть в архиве' : 'Мой результат'}
-        </button>
-      ) : canStart(entry, state.today) ? (
-        <>
-          <p>Участие, имя и номер профиля увидят все. История отметок остаётся личной.</p>
-          <button className="primary" onClick={() => act({ type: 'joinPublic', challenge: id })}>
-            Вступить и добавить в план
-          </button>
-        </>
-      ) : (
-        <p>Вступление закрыто. Выберите другой челлендж.</p>
-      )}
-      {own && (
-        <button className="text-button muted" onClick={() => ask(true)}>
-          Снять с публикации
-        </button>
-      )}
     </div>
   )
 }

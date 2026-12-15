@@ -152,7 +152,7 @@ export function Challenges({
                     <Conditions
                       entry={c}
                       today={state.today}
-                      edit={
+                      headerAction={
                         <button
                           className="text-button"
                           aria-describedby={'title-' + c.id}

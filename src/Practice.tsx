@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { minDate, shift, type Item } from '../shared/model.js'
 import type { practiceSummary } from '../shared/progress.js'
-import { formatPlanDate, Icon } from './ui.js'
+import { days, formatPlanDate, Icon } from './ui.js'
 import './practice.css'
 
 type Summary = ReturnType<typeof practiceSummary>
@@ -24,10 +24,6 @@ export interface ProgressActions {
 }
 
 const forms = new Intl.PluralRules('ru')
-function days(n: number) {
-  const form = forms.select(n)
-  return n + (form === 'one' ? ' день' : form === 'few' ? ' дня' : ' дней')
-}
 function times(n: number) {
   return n + (forms.select(n) === 'few' ? ' раза' : ' раз')
 }

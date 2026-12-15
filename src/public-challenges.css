@@ -106,13 +106,17 @@
   margin-top: auto;
 }
 .roster {
-  padding: 4px 16px 14px;
+  padding: 14px 16px;
   border-radius: 16px;
   background: var(--subtle);
 }
 .roster-author {
-  width: 100%;
+  min-width: 0;
+  padding: 6px 10px 6px 14px;
+  border-radius: 14px;
+  background: var(--subtle);
   min-height: 44px;
+  font-size: 0.875rem;
   color: var(--primary);
 }
 .roster ul {

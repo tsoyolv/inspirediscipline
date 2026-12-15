@@ -6,8 +6,118 @@ import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
 import { finished, summary } from '../shared/model.js'
+import { day, participant, plan } from './discipline-fixture.js'
+
+async function checkLateJoin(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
+  let today = day()
+  const db = await connect('memory://')
+  await initialize(db, today)
+  const server = createApp(db, { links: [] }, () => today, 'test-results/web')
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const p = await browser.newPage({
+    viewport: { width: 375, height: 667 },
+    isMobile: true,
+    hasTouch: true,
+    locale: 'ru-RU',
+  })
+  p.setDefaultTimeout(6000)
+  const errors: string[] = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  const dialog = p.getByRole('dialog')
+  const button = (name: string) => p.getByRole('button', { name, exact: true })
+  const tap = (name: string) => button(name).tap()
+  const open = (name: string) =>
+    p.getByRole('article', { name }).getByRole('button', { name: 'Условия и участники' }).tap()
+  const title = 'Обед без телефона'
+  const join = button('Вступить и добавить в план')
+  const remaining = dialog.getByText('Осталось по расписанию')
+  try {
+    const author = await participant(db, 'Олег')
+    const publish = async (title: string, target: number) => {
+      const spec = {
+        plan: { ...plan, title, days: [1, 3, 5], date: day(-8) },
+        description: 'Делаем перерыв днём. Десять минут для себя.',
+        target,
+        rules: { end: day(6), onMiss: 'stepBack' },
+      }
+      const id = (await author.act({ type: 'draft', spec }, -8)).createdId!
+      await author.act({ type: 'publishPublic', id, version: 1 }, -8)
+      return id
+    }
+    const challenge = await publish(title, 3)
+    await publish('Прогулка', 4)
+    for (const name of [
+      'Антон',
+      'Владимир',
+      'Татьяна',
+      'Ольга',
+      'Валерия',
+      'Оксана',
+      'Лиза',
+      'Алёна',
+      'Ирина',
+      'Василий',
+    ]) {
+      const friend = await participant(db, name)
+      await friend.act({ type: 'joinPublic', challenge }, -8)
+    }
+    await p.goto('http://127.0.0.1:' + (server.address() as AddressInfo).port)
+    await tap('Демо')
+    await tap('Открыть личный план')
+    await tap('Челленджи')
+    await tap('Общие')
+    await open('Прогулка')
+    await remaining.getByText('3 дня').waitFor()
+    await dialog.getByText('4 раза').waitFor()
+    await dialog.getByText(/Вступление закрыто/).waitFor()
+    assert.equal(await dialog.getByText('Первый день').count(), 0)
+    assert.equal(await join.count(), 0)
+    await tap('Закрыть')
+    await open(title)
+    await remaining.getByText('3 дня').waitFor()
+    await dialog.getByText('16 декабря 09:15').waitFor()
+    await dialog.getByText('3 раза').waitFor()
+    await dialog.getByText(/Личные очки сохраняются/).waitFor()
+    await dialog.getByText(/История отметок остаётся личной/).waitFor()
+    await snap(p, 'challenge-late-375')
+    assert.ok(await join.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight))
+    const members = dialog.getByRole('list', { name: 'Участники' }).getByRole('button')
+    assert.equal(await members.count(), 10)
+    await members.last().tap()
+    await p.getByRole('region', { name: 'Публичный профиль' }).waitFor()
+    await tap('Назад')
+    await members.last().waitFor()
+    assert.ok(await members.last().evaluate((el) => el === document.activeElement))
+    await join.tap()
+    const mark = p.getByRole('checkbox', { name: title })
+    await mark.waitFor()
+    assert.ok(await mark.isDisabled())
+    await p.getByRole('button', { name: /^16 декабря/, pressed: true }).waitFor()
+    today = day(1)
+    await p.reload()
+    await mark.tap()
+    await p.getByRole('checkbox', { name: title, checked: true }).waitFor()
+    await tap('Челленджи')
+    await tap('Общие')
+    await open(title)
+    await button('Мой результат').waitFor()
+    assert.equal(await remaining.count(), 0)
+    const shared = (await author.act(undefined, 1)).publicChallenges.find((c) => c.id === challenge)!
+    assert.equal(shared.participants.length, 11)
+    const reader = shared.participants.find((member) => member.id === 'personal')!
+    assert.deepEqual(Object.keys(reader).sort(), ['id', 'name'])
+    assert.deepEqual(errors, [])
+  } finally {
+    await p.close()
+    await server.stop()
+    await db.close()
+  }
+  console.log('OK: late join, scheduled days, roster, future first mark and author view')
+}
 
 export async function checkRules(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
+  await checkLateJoin(browser, snap)
   for (const width of [375, 430]) {
     let today = '2026-12-15'
     const db = await connect('memory://')

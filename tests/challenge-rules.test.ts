@@ -14,6 +14,7 @@ import {
   periodEnded,
   scheduled,
   shift,
+  startWindow,
   summary,
   type ChallengeSpec,
 } from '../shared/model.js'
@@ -34,6 +35,19 @@ const spec: ChallengeSpec = {
   target: 3,
   rules: { end: day(6), onMiss: 'stepBack' },
 }
+
+test('Дни для вступления учитывают расписание, дату старта и последний день включительно', () => {
+  const c: ChallengeSpec = { ...spec, plan: { ...spec.plan, days: [1, 3, 5] } }
+  assert.deepEqual(startWindow(c, day(-8)), { days: 3, available: true })
+  assert.deepEqual(startWindow(c, day(1)), { days: 3, available: true })
+  assert.deepEqual(startWindow(c, day(2)), { days: 2, available: false })
+  assert.deepEqual(startWindow(c, day(6)), { days: 1, available: false })
+  assert.deepEqual(startWindow(c, day(7)), { days: 0, available: false })
+  assert.deepEqual(startWindow({ ...c, rules: { end: day(14), onMiss: 'keep' } }, day(0)), {
+    days: 6,
+    available: true,
+  })
+})
 
 test('Цель должна помещаться в выбранные дни, включая последний день, високосную дату и край календаря', () => {
   const c: ChallengeSpec = { ...spec, plan: { ...spec.plan, days: [2, 4, 6] } }

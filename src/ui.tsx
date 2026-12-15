@@ -94,6 +94,10 @@ export const formatPlanDate = (day: string, today: string) =>
 export const repeatLabel = (days: number[]) =>
   days.length === 7 ? 'Каждый день' : days.map((d) => weekdays[d - 1]).join(', ')
 const plurals = new Intl.PluralRules('ru')
+export function days(count: number) {
+  const form = plurals.select(count)
+  return count + (form === 'one' ? ' день' : form === 'few' ? ' дня' : ' дней')
+}
 export function completionText(count: number) {
   const form = plurals.select(count)
   return count + (form === 'one' ? ' выполнение' : form === 'few' ? ' выполнения' : ' выполнений')
