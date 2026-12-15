@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
+import { ArrowLeft, Copy, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
 import { msToMidnight, type Account, type AvatarName, type PublicChallenge } from '../shared/model.js'
 import {
   reactions,
@@ -10,7 +10,7 @@ import {
 } from '../shared/community.js'
 import { call, OfflineError, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
-import { Avatar, Tabs, rememberPlace, restorePlace, type BrowsePlace } from './ui.js'
+import { Avatar, Tabs, keepInView, rememberPlace, restorePlace, type BrowsePlace } from './ui.js'
 import { Feed, type Ideas, type PostFailure, type PostInteraction } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
 import { Support, supportError, type SupportFailure } from './Support.js'
@@ -31,10 +31,13 @@ function relationship(person: Member) {
 
 type Changes = { busy: boolean; change: (action: CommunityAction) => void }
 
+const identity = (id: Account) => (id === 'personal' ? 'Владелец Mac' : shortId(id))
+
 function Follow({ person, busy, change }: Changes & { person: Member }) {
   return (
     <button
       className={person.following ? 'secondary' : 'primary'}
+      aria-description={person.name + ' · ' + identity(person.id)}
       disabled={busy}
       onClick={() => change({ type: 'follow', target: person.id, following: !person.following })}
     >
@@ -50,7 +53,7 @@ function MemberCard({ info, person, busy, change }: Changes & { info: PublicProf
         <Avatar name={info.name} avatar={info.avatar} />
         <div className="grow">
           <h2>{info.name}</h2>
-          <small>{info.id === 'personal' ? 'Владелец Mac' : shortId(info.id)}</small>
+          <small>{identity(info.id)}</small>
           {person && relationship(person) && (
             <small className="community-status">{relationship(person)}</small>
           )}
@@ -93,13 +96,14 @@ function Person({
       <button
         className="post-author grow left"
         aria-label={'Профиль · ' + person.name}
+        aria-description={identity(person.id)}
         id={'person-' + person.id}
         onClick={(event) => open(person.id, event.currentTarget)}
       >
         <Avatar name={person.name} avatar={person.avatar} />
         <span className="grow">
           <strong>{person.name}</strong>
-          <small>{person.id === 'personal' ? 'Владелец Mac' : shortId(person.id)}</small>
+          <small>{identity(person.id)}</small>
           {relationship(person) && <small className="community-status">{relationship(person)}</small>}
         </span>
       </button>
@@ -108,25 +112,82 @@ function Person({
   )
 }
 
+function MyNumber({ number }: { number: string }) {
+  const code = useRef<HTMLElement>(null)
+  const [message, setMessage] = useState('')
+  const canCopy = window.isSecureContext && 'clipboard' in navigator
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 4500)
+    return () => clearTimeout(timer)
+  }, [message])
+  async function copy() {
+    // On the Mac's HTTP network a phone may only support manual selection.
+    if (canCopy) {
+      try {
+        await navigator.clipboard.writeText(number)
+        setMessage('Номер скопирован')
+        return
+      } catch {
+        // The page can also be denied clipboard access in a secure context.
+      }
+    }
+    const selection = window.getSelection()
+    if (selection && code.current) {
+      const range = document.createRange()
+      range.selectNodeContents(code.current)
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+    setMessage('Удерживайте номер, чтобы скопировать его вручную.')
+  }
+  const action = canCopy ? 'Скопировать' : 'Выделить'
+  return (
+    <div className="my-number">
+      <div className="split">
+        <span>
+          Мой номер · <code ref={code}>{number}</code>
+        </span>
+        <button className="text-button" aria-label={action + ' номер профиля'} onClick={copy}>
+          <Copy size={16} aria-hidden="true" />
+          <span>{action}</span>
+        </button>
+      </div>
+      {message && <small role="status">{message}</small>}
+    </div>
+  )
+}
+
 function People({
+  space,
   people,
   busy,
   change,
   open,
 }: Changes & {
+  space: Account
   people: Member[]
   open: (id: Account, source: HTMLButtonElement) => void
 }) {
   const [group, setGroup] = useState<keyof typeof groups>('Все')
   const [query, setQuery] = useState('')
   const value = query.trim().toLocaleLowerCase('ru')
-  const matches = people
-    .filter(groups[group])
-    .filter(
-      (person) =>
-        person.name.toLocaleLowerCase('ru').includes(value) ||
-        (person.id !== 'personal' && shortId(person.id).includes(value)),
-    )
+  const mine = space !== 'personal' ? shortId(space) : undefined
+  // Accept the line copied from the account sheet or a number read aloud in two parts.
+  const code = value
+    .replace(/\s+/g, '')
+    .replace(/^(?:профиль|мойномер|номерпрофиля)[·:]?/, '')
+    .replace(/^[№#]/, '')
+  const number = /^[a-f0-9]{4}-?[a-f0-9]{4}$/.test(code) ? code.replace('-', '') : undefined
+  const found = people.filter((p) =>
+    number
+      ? p.id !== 'personal' && shortId(p.id) === number
+      : p.name.toLocaleLowerCase('ru').includes(value) ||
+        identity(p.id).toLocaleLowerCase('ru').includes(value),
+  )
+  const matches = found.filter(groups[group])
+  const outside = value && found.length > 0 && !matches.length
+  const one = value && matches.length === 1 ? matches[0] : undefined
 
   if (!people.length)
     return (
@@ -149,16 +210,32 @@ function People({
           </button>
         ))}
       </div>
-      <label className="community-search">
-        <Search size={19} aria-hidden="true" />
-        <input
-          type="search"
-          aria-label="Найти человека"
-          placeholder="Имя или номер профиля"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
+      <div>
+        <label className="community-search">
+          <Search size={19} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Найти человека"
+            placeholder="Имя или номер профиля"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="off"
+            enterKeyHint="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              const first = e.currentTarget
+                .closest('.community-people')
+                ?.querySelector<HTMLElement>('.community-list article, .empty')
+              e.currentTarget.blur()
+              if (first) keepInView(first, 'nearest')
+            }}
+          />
+        </label>
+        {mine && <MyNumber number={mine} />}
+      </div>
       {matches.length ? (
         <div className="community-list">
           {matches.map((person) => (
@@ -167,19 +244,34 @@ function People({
         </div>
       ) : (
         <div className="empty">
-          <h3>{value ? 'Никого не нашли' : 'Здесь пока пусто'}</h3>
+          <h3>
+            {outside
+              ? 'В разделе «' + group + '» совпадений нет'
+              : number && number === mine
+                ? 'Это ваш номер'
+                : value
+                  ? 'Никого не нашли'
+                  : 'Здесь пока пусто'}
+          </h3>
           <button
             className="text-button"
             onClick={() => {
               setGroup('Все')
-              setQuery('')
+              if (!outside) setQuery('')
             }}
           >
-            Показать всех
+            {outside ? 'Искать среди всех' : 'Показать всех'}
           </button>
         </div>
       )}
-      <p>Взаимная подписка делает вас друзьями. Личные дела и история отметок видны только вам.</p>
+      <p>
+        {one?.followsYou && !one.following
+          ? 'Подпишитесь в ответ, и вы станете друзьями.'
+          : one?.following && !one.followsYou
+            ? 'Публикации этого человека появятся в вашей ленте. Взаимная подписка делает вас друзьями.'
+            : 'Взаимная подписка делает вас друзьями.'}{' '}
+        Личные дела и история отметок видны только вам.
+      </p>
     </section>
   )
 }
@@ -459,7 +551,7 @@ export function Community({
       )}
       {snapshot && section === 'people' && (
         <div hidden={!!profile || !data}>
-          <People people={snapshot.people} busy={busy} change={update} open={open} />
+          <People space={space} people={snapshot.people} busy={busy} change={update} open={open} />
           <button className="secondary rank-link" onClick={ranking}>
             Рейтинг дисциплины
           </button>

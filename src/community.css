@@ -92,6 +92,58 @@
 .community-search input::placeholder {
   color: var(--muted);
 }
+.community-search:focus-within {
+  outline: 3px solid #b25a04;
+  outline-offset: 2px;
+}
+.community-search input:focus-visible {
+  outline: none;
+}
+.my-number {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+}
+.my-number .split {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.my-number code {
+  display: inline-block;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--text);
+  -webkit-user-select: all;
+  user-select: all;
+}
+.my-number .text-button {
+  gap: 5px;
+  min-height: 44px;
+  font-size: inherit;
+}
+@container (width < 17rem) {
+  .my-number .split {
+    flex-wrap: nowrap;
+  }
+  .my-number .split > span {
+    min-width: 0;
+  }
+  .my-number .text-button {
+    flex: none;
+    min-width: 44px;
+  }
+  .my-number button span {
+    display: none;
+  }
+}
+.my-number small {
+  display: block;
+  color: var(--primary);
+}
+.community-people .empty .text-button {
+  min-height: 44px;
+}
 .community-list {
   padding-inline: 16px;
   border-radius: 20px;

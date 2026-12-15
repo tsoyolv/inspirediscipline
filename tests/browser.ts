@@ -15,6 +15,7 @@ import { checkDiscovery } from './discovery-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkMembers } from './member-browser.js'
+import { checkFriends } from './friends-browser.js'
 import { checkSupport } from './support-browser.js'
 import { checkReactions } from './reactions-browser.js'
 import { checkWithdrawal } from './withdrawal-browser.js'
@@ -68,6 +69,7 @@ try {
   await checkDiscipline(browser, snap)
   await checkPractice(browser, snap)
   await checkMembers(browser, snap)
+  await checkFriends(browser, snap)
   await checkSupport(browser, snap)
   await checkReactions(browser, snap)
   await checkWithdrawal(browser, snap)
