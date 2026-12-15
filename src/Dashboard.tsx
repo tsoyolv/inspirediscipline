@@ -32,7 +32,7 @@ export interface Actions {
   state: State
   busy: boolean
   open: (item: Item) => void
-  mark: (item: Item, date: string, keyboard: boolean) => void
+  mark: (item: Item, date: string, keyboard: boolean, stage?: number) => void
 }
 const modes = { all: 'Все', habit: 'Привычки', task: 'Задачи' } as const
 export type Filter = keyof typeof modes | 'archived'

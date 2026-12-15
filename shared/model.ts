@@ -51,6 +51,8 @@ export interface Entry {
   date: string
   points: Reward
   area: Area
+  /** One-based number in the challenge's fixed list of assignments. */
+  stage?: number
 }
 type Schedule = Pick<Plan, 'date' | 'time' | 'area' | 'points' | 'days'> & { archived: boolean }
 export interface PreviousSchedule extends Schedule {
@@ -99,10 +101,13 @@ export interface StateResponse extends State {
   /** This particular request was committed earlier. The response is the current state. */
   replayed?: boolean
 }
+export const maxStages = 12
+export const stageLength = 96
 export interface ChallengeRules {
   /** Inclusive shared deadline. Without it everyone starts at their own pace. */
   end?: string
   onMiss: 'keep' | 'stepBack'
+  stages?: string[]
 }
 export interface ChallengeSpec {
   plan: Plan
@@ -171,7 +176,7 @@ export type Action =
   | { type: 'edit'; id: string; version: number; plan: Plan }
   | { type: 'moveToToday'; id: string; date: string }
   | { type: 'archive'; id: string; archived: boolean }
-  | { type: 'mark'; id: string; date: string; done: boolean }
+  | { type: 'mark'; id: string; date: string; done: boolean; stage?: number }
   | { type: 'shareAchievement'; id: string; version: number; count: number }
   | { type: 'draft'; spec: ChallengeSpec; previous?: Pick<LocalChallenge, 'id' | 'version'> }
   | { type: 'publish'; id: string; version: number }
@@ -270,6 +275,15 @@ export function entryOn(item: Item, date: string) {
   return entry?.date === date ? entry : undefined
 }
 export const done = (item: Item, date: string) => !!entryOn(item, date)
+// A correction can reopen an earlier assignment. Never relabel later marks.
+export function nextStage(item: Item) {
+  const stages = item.rules?.stages
+  if (!stages) return
+  const completed = new Set(item.log.map((entry) => entry.stage))
+  for (let stage = 1; stage <= stages.length; stage++) {
+    if (!completed.has(stage)) return stage
+  }
+}
 // A missed day can cost one step toward this goal. Personal XP and the original
 // log are independent. Replay from the log so a corrected mark needs no cron job.
 export function goalProgress(item: Item, date: string, today: string) {

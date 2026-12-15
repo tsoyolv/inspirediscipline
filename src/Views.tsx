@@ -21,6 +21,7 @@ import {
   finished,
   goalProgress,
   levelSize,
+  nextStage,
   periodEnded,
   progressThrough,
   scheduleAt,
@@ -52,6 +53,7 @@ import { shortId } from './session.js'
 import { StartSharing } from './Feed.js'
 import { personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
 import { Milestones, Practice, type ProgressActions } from './Practice.js'
+import { StageList } from './Stages.js'
 
 export function Details({
   state,
@@ -74,6 +76,13 @@ export function Details({
   const { today } = state
   const entry = entryOn(item, date)
   const checked = !!entry
+  // Keep the assignment stable while this sheet is open. An update from
+  // another device must not quietly substitute a different assignment.
+  const [selected, selectStage] = useState(() => entry?.stage ?? nextStage(item))
+  const stages = item.rules?.stages
+  const selectedElsewhere =
+    !entry && selected !== undefined && item.log.some((e) => e.stage === selected)
+  const stage = entry?.stage ?? selected ?? nextStage(item)
   const rule = scheduleAt(item, date)
   const habit = item.kind === 'habit'
   const challenge =
@@ -154,11 +163,13 @@ export function Details({
           <div>
             <div className="split">
               <strong>
-                {progress >= item.target
-                  ? 'Цель достигнута'
-                  : item.rules?.onMiss === 'stepBack'
-                    ? 'Шаги к цели'
-                    : 'Выполнено'}
+                {stages && from < today
+                  ? 'Выполнено к этой дате'
+                  : progress >= item.target
+                    ? 'Цель достигнута'
+                    : item.rules?.onMiss === 'stepBack'
+                      ? 'Шаги к цели'
+                      : 'Выполнено'}
               </strong>
               <b>
                 {progress} из {item.target}
@@ -185,7 +196,12 @@ export function Details({
               {days.map((d) => {
                 const status = done(item, d) ? 'yes' : scheduled(item, d) ? 'due' : 'off'
                 const description = { yes: 'выполнено', due: 'без отметки', off: 'вне плана' }[status]
-                const label = formatPlanDate(d, today) + ', ' + description
+                const stageOnDay = stages && entryOn(item, d)?.stage
+                const label =
+                  formatPlanDate(d, today) +
+                  ', ' +
+                  description +
+                  (stageOnDay ? ', этап ' + stageOnDay : '')
                 return (
                   <span key={d} role="img" className={status} title={label} aria-label={label}>
                     {Number(d.slice(-2))}
@@ -204,15 +220,34 @@ export function Details({
             : 'С возвращением! Первый шаг после паузы уже в истории.'}
         </p>
       )}
-      {canMark && (
+      {stages && (
+        <StageList
+          stages={stages}
+          personal={{
+            log: item.log,
+            date,
+            today,
+            busy,
+            selected: entry?.stage ?? (canMark && !selectedElsewhere ? stage : undefined),
+            select: canMark && !checked ? selectStage : undefined,
+          }}
+        />
+      )}
+      {canMark && selectedElsewhere && (
+        <p role="status" className="return-hint">
+          Этап {selected} уже отмечен на другой день. Выберите другой этап.
+        </p>
+      )}
+      {canMark && !selectedElsewhere && (
         <button
           data-mark
           className={checked ? 'secondary' : 'primary'}
           disabled={busy}
-          onClick={(event) => mark(item, date, event.detail === 0)}
+          onClick={(event) => mark(item, date, event.detail === 0, stage)}
         >
           <Check size={19} />
           {checked ? 'Снять отметку' : 'Выполнить'}
+          {stage ? (checked ? ' · этап ' : ' этап ') + stage : ''}
           {date !== today ? ' · ' + formatPlanDate(date, today) : ''}
         </button>
       )}
@@ -367,15 +402,24 @@ export function Stats({
         <h2>Последние отметки</h2>
         <div className="facts">
           {!count && <p>Здесь появятся выполненные дела.</p>}
-          {state.recent.map((e) => (
-            <span key={e.date + e.id}>
-              <span className="grow">
-                {e.title}
-                <small>{formatPlanDate(e.date, state.today)}</small>
+          {state.recent.map((e) => {
+            const item = state.items.find((i) => i.id === e.id)
+            const n = item?.rules?.stages && entryOn(item, e.date)?.stage
+            return (
+              <span key={e.date + e.id}>
+                <span className="grow">
+                  {e.title}
+                  {n && (
+                    <small className="stage-hint">
+                      Этап {n} · {item.rules?.stages?.[n - 1]}
+                    </small>
+                  )}
+                  <small>{formatPlanDate(e.date, state.today)}</small>
+                </span>
+                <Points value={e.points} />
               </span>
-              <Points value={e.points} />
-            </span>
-          ))}
+            )
+          })}
         </div>
       </section>
     </div>

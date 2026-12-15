@@ -163,6 +163,9 @@ export async function initialize(db: Database, today: string) {
     )`)
     // Older entries have no recorded order. Set the default only for future inserts.
     await q('ALTER TABLE yd_entries ADD COLUMN IF NOT EXISTS marked_seq bigint')
+    await q('ALTER TABLE yd_entries ADD COLUMN IF NOT EXISTS stage smallint')
+    await q(`CREATE UNIQUE INDEX IF NOT EXISTS yd_unique_stage ON yd_entries (item,stage)
+      WHERE stage IS NOT NULL`)
     await q('CREATE SEQUENCE IF NOT EXISTS yd_mark_order OWNED BY yd_entries.marked_seq')
     await q("ALTER TABLE yd_entries ALTER COLUMN marked_seq SET DEFAULT nextval('yd_mark_order')")
     await q(`CREATE TABLE IF NOT EXISTS yd_schedule_history (

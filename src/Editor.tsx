@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { Check, ChevronDown, Plus, X } from 'lucide-react'
 import {
   areas,
   canStart,
   daily,
   firstDay,
   maxDate,
+  maxStages,
   minDate,
+  stageLength,
   shift,
   symbols,
   weekdays,
@@ -59,6 +62,8 @@ export function Editor(props: EditorProps) {
   const [fixed, setFixed] = useState(!!draft?.rules?.end)
   const [end, setEnd] = useState(draft?.plan.kind === 'habit' ? draft.rules?.end : undefined)
   const [stepBack, setStepBack] = useState(draft?.rules?.onMiss === 'stepBack')
+  const [byStage, setByStage] = useState(!!draft?.rules?.stages)
+  const [stages, setStages] = useState(draft?.rules?.stages ?? ['', ''])
   const [target, setTarget] = useState(String(draft?.plan.kind === 'habit' ? draft.target : 7))
   const [description, setDescription] = useState(draft?.description ?? '')
   const [plan, setPlan] = useState<Plan>(
@@ -87,7 +92,7 @@ export function Editor(props: EditorProps) {
           },
   )
   const [showIcons, setIcons] = useState(false)
-  type Field = 'title' | 'days' | 'date' | 'time' | 'target' | 'end'
+  type Field = 'title' | 'days' | 'date' | 'time' | 'target' | 'end' | `stage-${number}`
   const error = useFieldError<Field>()
   function report(field: Field, message: string) {
     if (challenge && field !== 'title' && field !== 'target') expand(true)
@@ -101,27 +106,48 @@ export function Editor(props: EditorProps) {
     if (patch.kind || patch.date || patch.days) error.clear('end')
   }
   const habit = plan.kind === 'habit'
-  const goal = habit ? Number(target) : 1
+  const staged = challenge && habit && byStage
+  const goal = staged ? stages.length : habit ? Number(target) : 1
   const deadline = fixed ? (habit ? (end ?? suggestedEnd(plan, date, goal)) : plan.date) : undefined
-  const penalty = habit && goal > 1 && stepBack
-  const kindTabs = (
+  const penalty = !staged && habit && goal > 1 && stepBack
+  function clearStages() {
+    error.clear('end', 'target', ...stages.map((_, i) => `stage-${i}` as const))
+  }
+  function resizeStages(button: HTMLButtonElement, remove?: number) {
+    const form = button.form
+    flushSync(() => {
+      clearStages()
+      setStages(remove === undefined ? [...stages, ''] : stages.filter((_, i) => i !== remove))
+    })
+    const index = remove === undefined ? stages.length : Math.min(remove, stages.length - 2)
+    form?.querySelector<HTMLInputElement>('[name="stage-' + index + '"]')?.focus()
+  }
+  function chooseKind(type: Plan['kind'] | 'stages') {
+    const mode = type === 'stages' ? 'habit' : type
+    setByStage(type === 'stages')
+    clearStages()
+    change({
+      kind: mode,
+      ...(mode === 'habit' && !plan.days.length ? { days: daily } : {}),
+      ...(!draft && !plan.title
+        ? {
+            icon: mode === 'habit' ? 'plant' : 'work',
+            area: mode === 'habit' ? 'health' : 'work',
+          }
+        : {}),
+    })
+  }
+  const kindTabs = challenge ? (
     <Tabs
-      labels={
-        challenge ? { habit: 'Серия', task: 'Разовое событие' } : { habit: 'Привычка', task: 'Задача' }
-      }
+      labels={{ habit: 'Серия', task: 'Разовое событие', stages: 'По этапам' }}
+      value={staged ? 'stages' : plan.kind}
+      select={chooseKind}
+    />
+  ) : (
+    <Tabs<Plan['kind']>
+      labels={{ habit: 'Привычка', task: 'Задача' }}
       value={plan.kind}
-      select={(mode) =>
-        change({
-          kind: mode,
-          ...(mode === 'habit' && !plan.days.length ? { days: daily } : {}),
-          ...(!draft && !plan.title
-            ? {
-                icon: mode === 'habit' ? 'plant' : 'work',
-                area: mode === 'habit' ? 'health' : 'work',
-              }
-            : {}),
-        })
-      }
+      select={chooseKind}
     />
   )
   return (
@@ -141,7 +167,11 @@ export function Editor(props: EditorProps) {
         if (habit && firstDay(plan, plan.date) > maxDate)
           return report('days', 'Выберите день до конца 2199 года или более раннюю дату начала')
         if (invalid('time')) return report('time', 'Укажите часы и минуты или очистите время')
-        if (challenge && habit && invalid('target'))
+        if (staged) {
+          const index = stages.findIndex((label) => !label.trim())
+          if (index >= 0) return report(`stage-${index}`, 'Напишите задание для этапа ' + (index + 1))
+        }
+        if (challenge && habit && !staged && invalid('target'))
           return report('target', 'Введите целое число от 1 до 365')
         const cleaned = {
           ...plan,
@@ -156,8 +186,11 @@ export function Editor(props: EditorProps) {
             plan: cleaned,
             description: description.trim(),
             target: goal,
-            rules:
-              fixed || penalty ? { end: deadline, onMiss: penalty ? 'stepBack' : 'keep' } : undefined,
+            rules: staged
+              ? { end: deadline, onMiss: 'keep', stages: stages.map((s) => s.trim()) }
+              : fixed || penalty
+                ? { end: deadline, onMiss: penalty ? 'stepBack' : 'keep' }
+                : undefined,
           }
           if (!canStart(spec, date))
             return report(
@@ -243,6 +276,12 @@ export function Editor(props: EditorProps) {
           <span className="grow">
             <strong>Дополнительные настройки</strong>
             <small id="challenge-summary">
+              {staged && (
+                <>
+                  Этапов · {stages.length}
+                  <br />
+                </>
+              )}
               {habit ? repeatLabel(plan.days) || 'Дни не выбраны' : 'Один раз'} ·{' '}
               {fixed ? 'Общие даты' : 'Свой старт'} · +{plan.points}
               {!advanced && plan.date && (fixed || plan.date !== date || plan.time) && (
@@ -267,6 +306,60 @@ export function Editor(props: EditorProps) {
         {challenge && (
           <>
             {kindTabs}
+            {staged && (
+              <div className="stage-editor">
+                <small>
+                  От 2 до {maxStages} заданий. Можно выполнить по одному в день в любом порядке. Пропуски
+                  не отменяют сделанное.
+                </small>
+                {stages.map((label, i) => {
+                  const key = `stage-${i}` as const
+                  return (
+                    <div key={i}>
+                      <div className="stage-field">
+                        <label className="grow">
+                          Этап {i + 1}
+                          <input
+                            name={key}
+                            {...error.props(key)}
+                            maxLength={stageLength}
+                            placeholder={
+                              i === 0 ? 'Выбрать книгу' : i === 1 ? 'Прочитать первую главу' : 'Задание'
+                            }
+                            value={label}
+                            required
+                            onChange={(e) => {
+                              setStages(stages.map((s, n) => (n === i ? e.target.value : s)))
+                              if (e.target.value.trim()) error.clear(key)
+                            }}
+                          />
+                        </label>
+                        {stages.length > 2 && (
+                          <button
+                            className="round"
+                            type="button"
+                            aria-label={'Убрать этап ' + (i + 1)}
+                            onClick={(e) => resizeStages(e.currentTarget, i)}
+                          >
+                            <X size={18} />
+                          </button>
+                        )}
+                      </div>
+                      {error.hint(key)}
+                    </div>
+                  )
+                })}
+                {stages.length < maxStages && (
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={(e) => resizeStages(e.currentTarget)}
+                  >
+                    <Plus size={18} /> Добавить этап
+                  </button>
+                )}
+              </div>
+            )}
             <Tabs
               labels={{ personal: 'Свой старт', fixed: 'Общие даты' }}
               value={fixed ? 'fixed' : 'personal'}
@@ -386,7 +479,7 @@ export function Editor(props: EditorProps) {
             {error.hint('end')}
           </>
         )}
-        {challenge && habit && goal > 1 && (
+        {challenge && habit && !staged && goal > 1 && (
           <div>
             <label>
               При пропуске
@@ -433,7 +526,7 @@ export function Editor(props: EditorProps) {
                 ))}
               </select>
             </label>
-            {challenge && habit && (
+            {challenge && habit && !staged && (
               <label>
                 Сколько раз
                 <input

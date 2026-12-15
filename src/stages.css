@@ -1,0 +1,90 @@
+.stage-editor,
+.stage-plan,
+.stage-plan ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stage-editor {
+  background: #f3f8f5;
+  border-radius: 17px;
+  padding: 14px;
+  gap: 12px;
+}
+.stage-editor small,
+.stage-plan small {
+  font-size: 0.8125rem;
+  color: #4a635a;
+}
+.stage-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.sheet .stage-field input {
+  background: white;
+  margin-bottom: 0;
+}
+.stage-field .round {
+  width: 44px;
+  height: 46px;
+  background: white;
+}
+.stage-hint {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 660;
+  color: #176450;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.stage-plan ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 6px;
+}
+.stage-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  width: 100%;
+  min-height: 48px;
+  background: #f4f7f5;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+button.stage-option {
+  background: var(--paper);
+  border-color: var(--control);
+}
+.stage-number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  background: var(--mint);
+  color: #10674f;
+  font-weight: 780;
+}
+.stage-option[data-done='true'] svg {
+  color: var(--primary);
+}
+.stage-option[aria-pressed='true'],
+.stage-option[data-current='true'] {
+  background: #ebf8f1;
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.stage-option[aria-pressed='true'] .stage-number,
+.stage-option[data-current='true'] .stage-number {
+  color: white;
+  background: var(--primary);
+}

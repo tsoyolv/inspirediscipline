@@ -11,11 +11,13 @@ import {
   finished,
   firstDay,
   maxDate,
+  maxStages,
   minDate,
   overdue,
   scheduleAt,
   scheduled,
   startChallenge,
+  stageLength,
   symbols,
   type Action,
   type AvatarName,
@@ -61,11 +63,18 @@ const spec = z
       .strictObject({
         end: date.optional(),
         onMiss: z.enum(['keep', 'stepBack']),
+        stages: z.array(text(stageLength)).min(2).max(maxStages).optional(),
       })
       .optional(),
   })
   .refine((c) => c.plan.kind === 'habit' || c.target === 1)
   .refine((c) => c.rules?.onMiss !== 'stepBack' || (c.plan.kind === 'habit' && c.target > 1))
+  .refine(
+    (c) =>
+      !c.rules?.stages ||
+      (c.plan.kind === 'habit' && c.rules.onMiss === 'keep' && c.rules.stages.length === c.target),
+    { path: ['rules', 'stages'] },
+  )
   .refine((c) => canStart(c, c.plan.date))
 const schema = z.discriminatedUnion('type', [
   z.object({
@@ -77,7 +86,13 @@ const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('edit'), id, version, plan }),
   z.object({ type: z.literal('moveToToday'), id, date }),
   z.object({ type: z.literal('archive'), id, archived: z.boolean() }),
-  z.object({ type: z.literal('mark'), id, date, done: z.boolean() }),
+  z.object({
+    type: z.literal('mark'),
+    id,
+    date,
+    done: z.boolean(),
+    stage: z.number().int().min(1).max(maxStages).optional(),
+  }),
   z.strictObject({
     type: z.literal('shareAchievement'),
     id,
@@ -124,7 +139,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   // Keep the per-item logs chronological. Reading the tail backwards gives
   // newest marks first within each day, with the original item order for legacy ties.
   const entries = await q<Entry & { item: string }>(
-    `SELECT item, day::text AS date, e.points, e.area FROM yd_entries e
+    `SELECT item, day::text AS date, e.points, e.area, e.stage FROM yd_entries e
     JOIN yd_items i ON i.id=e.item WHERE i.owner=$1
     ORDER BY e.day, e.marked_seq NULLS FIRST, i.seq DESC`,
     [space],
@@ -137,7 +152,10 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     item.log = []
     item.previous = []
   }
-  for (const { item, ...entry } of entries) index.get(item)!.log.push(entry)
+  for (const { item, ...entry } of entries) {
+    if (entry.stage == null) delete entry.stage
+    index.get(item)!.log.push(entry)
+  }
   const recent = entries
     .slice(-8)
     .reverse()
@@ -352,6 +370,17 @@ async function apply(q: Query, s: State, a: Action) {
   if (a.type === 'mark') {
     if (a.date > s.today) throw new Invalid('Отметка доступна только за сегодня и прошлые дни')
     const entry = entryOn(i, a.date)
+    const stages = i.rules?.stages
+    if (stages ? !a.stage || a.stage > stages.length : a.stage !== undefined)
+      throw new Invalid('Проверьте номер этапа в челлендже.')
+    // Both directions name the assignment the person saw. A stale toggle must
+    // never remove a different assignment or silently mark the next one.
+    if (
+      stages &&
+      ((entry && entry.stage !== a.stage) ||
+        (!entry && a.done && i.log.some((e) => e.stage === a.stage)))
+    )
+      throw new EditConflict('Этап уже изменён на другом устройстве. Проверьте обновлённый план.', s)
     if (Boolean(entry) === a.done) return { markDelta: 0 }
     if (i.archived) throw new Invalid('Сначала верните дело из архива')
     if (entry) {
@@ -362,11 +391,12 @@ async function apply(q: Query, s: State, a: Action) {
       throw new Invalid('Это дело не запланировано на выбранный день')
     }
     const rule = scheduleAt(i, a.date)
-    await q('INSERT INTO yd_entries (item,day,points,area) VALUES ($1,$2,$3,$4)', [
+    await q('INSERT INTO yd_entries (item,day,points,area,stage) VALUES ($1,$2,$3,$4,$5)', [
       i.id,
       a.date,
       rule.points,
       rule.area,
+      a.stage ?? null,
     ])
     return { markDelta: rule.points }
   }
@@ -422,6 +452,8 @@ export async function execute(
     if (body === undefined) return before
     const action = schema.safeParse(body)
     if (!action.success) {
+      if (action.error.issues.some(({ path }) => path.includes('stages')))
+        throw new Invalid('Проверьте задания и количество этапов. При пропуске этапы сохраняются.')
       if (action.error.issues.some(({ path }) => path[0] === 'version' || path[0] === 'previous'))
         throw new Invalid('Форма устарела. Обновите страницу и откройте её заново.')
       throw new Invalid('Проверьте название, дату, время и дни недели')

@@ -13,7 +13,8 @@ import {
   X,
 } from 'lucide-react'
 import {
-  done,
+  entryOn,
+  nextStage,
   EditConflict,
   finished,
   lastChallengeDay,
@@ -123,7 +124,9 @@ function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
 
 function confirmed(current: State, mark: Mark) {
   const item = current.items.find((i) => i.id === mark.id)
-  return !!item && done(item, mark.date) === mark.done
+  if (!item) return false
+  const entry = entryOn(item, mark.date)
+  return mark.done ? !!entry && entry.stage === mark.stage : !entry
 }
 
 function App({
@@ -414,7 +417,7 @@ function App({
       if (e instanceof PhoneAccessError && expired) return expired()
       if (e instanceof EditConflict) {
         showState(e.current)
-        setError({ message: e.message, conflict: true })
+        setError({ message: e.message, conflict: queue.current[0]?.action.type !== 'mark' })
         return
       }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
@@ -536,8 +539,10 @@ function App({
         selectedDay = lastChallengeDay(i)
       setModal({ type: 'detail', id: i.id, date: selectedDay })
     },
-    mark: (i: Item, d: string, keyboard: boolean) => {
-      const mark: Mark = { type: 'mark', id: i.id, date: d, done: !done(i, d) }
+    mark: (i: Item, d: string, keyboard: boolean, selected?: number) => {
+      const entry = entryOn(i, d)
+      const stage = entry?.stage ?? selected ?? nextStage(i)
+      const mark: Mark = { type: 'mark', id: i.id, date: d, done: !entry, stage }
       retryFocus.current = keyboard ? mark : undefined
       act(mark)
     },

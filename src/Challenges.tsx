@@ -6,6 +6,7 @@ import {
   done,
   finished,
   goalProgress,
+  nextStage,
   periodEnded,
   type Action,
   type Item,
@@ -63,6 +64,7 @@ export function Challenges({
         <div className="cards">
           {items.map((i) => {
             const progress = goalProgress(i, state.today, state.today)
+            const stage = nextStage(i)
             return (
               <button
                 id={'result-' + i.id}
@@ -75,6 +77,12 @@ export function Challenges({
                   <Points value={i.points} />
                 </div>
                 <h3>{i.title}</h3>
+                {stage && (
+                  <span className="stage-hint">
+                    {periodEnded(i, state.today) ? 'Без отметки' : 'Далее'} ·{' '}
+                    {i.rules?.stages?.[stage - 1]}
+                  </span>
+                )}
                 {i.sharedChallenge && (
                   <small>{i.sharedChallenge.closed ? 'Снят с публикации' : 'Общий челлендж'}</small>
                 )}

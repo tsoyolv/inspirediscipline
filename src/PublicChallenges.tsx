@@ -15,6 +15,7 @@ import {
 import type { ChallengeLink } from '../shared/community.js'
 import { formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
 import { shortId } from './session.js'
+import { StageList } from './Stages.js'
 import './public-challenges.css'
 
 export function Conditions({
@@ -50,6 +51,7 @@ export function Conditions({
         </span>
       </div>
       {entry.description && <p className="conditions">{entry.description}</p>}
+      {entry.rules?.stages && <StageList stages={entry.rules.stages} />}
       <div className="facts grow">
         {end && plan.kind === 'habit' && (
           <span className="challenge-period">
@@ -69,7 +71,10 @@ export function Conditions({
           <span>
             Цель
             <b>
-              {entry.target} {new Intl.PluralRules('ru').select(entry.target) === 'few' ? 'раза' : 'раз'}
+              {entry.rules?.stages
+                ? 'Все этапы'
+                : entry.target +
+                  (new Intl.PluralRules('ru').select(entry.target) === 'few' ? ' раза' : ' раз')}
             </b>
           </span>
         )}
@@ -104,7 +109,9 @@ export function PublicBoard({
   const [query, search] = useState('')
   const needle = query.trim().toLocaleLowerCase('ru')
   const entries = state.publicChallenges.filter((c) =>
-    [c.plan.title, c.description, c.author.name].some((s) => s.toLocaleLowerCase('ru').includes(needle)),
+    [c.plan.title, c.description, c.author.name, ...(c.rules?.stages ?? [])].some((s) =>
+      s.toLocaleLowerCase('ru').includes(needle),
+    ),
   )
   return (
     <section className="stack" aria-label="Общие челленджи">
@@ -114,7 +121,7 @@ export function PublicBoard({
           <input
             type="search"
             aria-label="Найти челлендж"
-            placeholder="Название, условие или автор"
+            placeholder="Название, этап, условие, автор"
             value={query}
             onChange={(e) => search(e.target.value)}
           />
@@ -147,6 +154,8 @@ export function PublicBoard({
         <div className="cards">
           {entries.map((c) => {
             const joined = state.items.find((i) => i.challenge === c.id)
+            const matchedStage =
+              needle && c.rules?.stages?.find((s) => s.toLocaleLowerCase('ru').includes(needle))
             return (
               <article
                 className="card stack public-card"
@@ -164,12 +173,17 @@ export function PublicBoard({
                 <div>
                   <h3>{c.plan.title}</h3>
                   <span className="meta">
-                    {c.target === 1
-                      ? 'Один раз'
-                      : repeatLabel(c.plan.days) +
+                    {c.rules?.stages
+                      ? repeatLabel(c.plan.days) +
                         ' · ' +
                         c.target +
-                        (new Intl.PluralRules('ru').select(c.target) === 'few' ? ' раза' : ' раз')}
+                        (c.target <= 4 ? ' этапа' : ' этапов')
+                      : c.target === 1
+                        ? 'Один раз'
+                        : repeatLabel(c.plan.days) +
+                          ' · ' +
+                          c.target +
+                          (new Intl.PluralRules('ru').select(c.target) === 'few' ? ' раза' : ' раз')}
                   </span>
                   {c.rules?.end && (
                     <span className="meta">
@@ -183,6 +197,11 @@ export function PublicBoard({
                   )}
                 </div>
                 {c.description && <p className="conditions">{c.description}</p>}
+                {c.rules?.stages && (
+                  <small className="stage-hint">
+                    {matchedStage ? 'Этап · ' + matchedStage : 'Первый этап · ' + c.rules.stages[0]}
+                  </small>
+                )}
                 <div className="split roster-count">
                   <UsersRound size={17} />
                   <span className="grow">

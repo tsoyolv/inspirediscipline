@@ -644,6 +644,66 @@ async function checkPublicChallenges([writer, reader]: Page[], returning: boolea
   } else await tap(writer, 'Закрыть')
 }
 
+const stagedTitle = 'Выходные в городе'
+const explore = 'Выбрать новый маршрут'
+const visit = 'Сходить на выставку'
+async function checkStageSharing([writer, reader]: Page[]) {
+  await tap(writer, 'Челленджи')
+  await tap(writer, 'Создать челлендж')
+  await writer.getByLabel('Название').fill(stagedTitle)
+  await tap(writer, 'Дополнительные настройки')
+  await tap(writer, 'По этапам')
+  await writer.getByLabel('Этап 1', { exact: true }).fill(explore)
+  await writer.getByLabel('Этап 2', { exact: true }).fill(visit)
+  await tap(writer, 'Сохранить черновик')
+  await tap(writer, 'В сообщество')
+  await writer.getByRole('dialog').getByText(visit, { exact: true }).waitFor()
+  await tap(writer, 'Опубликовать для всех')
+  const card = writer.getByRole('article', { name: stagedTitle })
+  await card.waitFor()
+  await tap(reader, 'Челленджи')
+  await tap(reader, 'Общие')
+  await reader.getByLabel('Найти челлендж').fill('маршрут')
+  await reader
+    .getByRole('article', { name: stagedTitle })
+    .getByRole('button', { name: 'Условия и участники' })
+    .tap()
+  await reader.getByRole('dialog').getByText(visit, { exact: true }).waitFor()
+  await tap(reader, 'Вступить и добавить в план')
+  await reader.locator('.item-open').filter({ hasText: stagedTitle }).tap()
+  await tap(reader, 'Этап 2 · ' + visit)
+  await tap(reader, 'Выполнить этап 2')
+  await reader.getByRole('checkbox', { name: stagedTitle, checked: true }).waitFor()
+  await tap(writer, 'Обновить челленджи')
+  await card.getByText('Участников · 1').waitFor()
+  await card.getByRole('button', { name: 'Условия и участники' }).tap()
+  const dialog = writer.getByRole('dialog')
+  await dialog.getByRole('list', { name: 'Участники' }).getByText(people[1].name).waitFor()
+  assert.equal(await dialog.getByText(/Выполнено ·|Мои этапы/).count(), 0)
+  await tap(writer, 'Снять с публикации')
+  await tap(writer, 'Подтвердить снятие')
+  await card.waitFor({ state: 'hidden' })
+}
+
+async function checkStageAfterRestart(p: Page) {
+  await tap(p, 'Прогресс')
+  await checkTotals(p, 6, 24)
+  await tap(p, 'Сегодня')
+  const row = p.locator('.item-open').filter({ hasText: stagedTitle })
+  await row.getByText('Этап 2 · ' + visit).tap()
+  const dialog = p.getByRole('dialog')
+  await dialog.getByText(/Челлендж снят с публикации/).waitFor()
+  const stages = dialog.getByRole('list', { name: 'Мои этапы' })
+  await stages.getByText(explore, { exact: true }).waitFor()
+  assert.equal(await stages.getByText(/Выполнено ·/).count(), 1)
+  await stages.scrollIntoViewIfNeeded()
+  await p.screenshot({ path: 'test-results/acceptance-stages-after-restart.png' })
+  await tap(p, 'Снять отметку · этап 2')
+  await row.getByText('Этап 1 · ' + explore).tap()
+  await tap(p, 'Выйти из челленджа')
+  await row.waitFor({ state: 'hidden' })
+}
+
 async function logout(p: Page) {
   await tap(p, 'Мой профиль')
   await tap(p, 'Выйти')
@@ -783,6 +843,7 @@ try {
     if (pair === phones) await checkSupport(pair, owners)
     await checkSharing(pair, pair !== phones)
     await checkPublicChallenges(pair, pair !== phones)
+    if (pair !== phones) await checkStageSharing(pair)
     const [signedOut, active] = pair
     await logout(signedOut)
     await loseMarkResponse(active, people[1])
@@ -802,6 +863,7 @@ try {
     })
     await tap(active, 'Повторить')
     await active.getByText('Уже сохранено', { exact: true }).waitFor()
+    if (pair !== phones) await checkStageAfterRestart(active)
     await verify(active, people[1], owners[1], pair !== phones, true)
     await signedOut.reload()
     await signedOut.getByRole('heading', { name: 'Вход по QR-коду' }).waitFor()
@@ -817,7 +879,7 @@ try {
   })
   assert.deepEqual(errors, [])
   console.log(
-    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, private and public challenges, first mark, author and participants, search, feed invitation, withdrawal, preserved 21 points, friendship, follows, public profiles, avatars, private preview, achievement previews, reactions, private habit copy, opt-in and withdrawal of consent, post removal, 2 server restarts, offline retries, re-login on opposite phones, logout',
+    'OK: 8 QR scans, owner plan shared with Mac, unchanged demo, 2 isolated guests, tasks, habits, private and public challenges, first mark, author and participants, search, feed invitation, withdrawal, preserved 21 points, shared stages after restart, correction, friendship, follows, public profiles, avatars, private preview, achievement previews, reactions, private habit copy, opt-in and withdrawal of consent, post removal, 2 server restarts, offline retries, re-login on opposite phones, logout',
   )
 } finally {
   try {

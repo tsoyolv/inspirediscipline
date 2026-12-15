@@ -30,6 +30,7 @@ import {
   entryOn,
   finished,
   goalProgress,
+  nextStage,
   scheduleAt,
   scheduled,
   habitSeries,
@@ -376,6 +377,7 @@ export function ItemRow({
   saving?: boolean
 }) {
   const entry = date ? entryOn(item, date) : undefined
+  const stage = entry?.stage ?? nextStage(item)
   const checked = !!entry
   const run =
     date && (!item.challenge || date === today)
@@ -392,6 +394,12 @@ export function ItemRow({
         <Icon name={item.icon} />
         <span className="grow">
           <strong>{item.title}</strong>
+          {stage && (
+            <span className="stage-hint" id={'stage-' + item.id}>
+              {entry || (date && date <= today) ? 'Этап ' + stage : 'Далее'} ·{' '}
+              {item.rules?.stages?.[stage - 1]}
+            </span>
+          )}
           <span className="meta">
             {date ? (
               <>
@@ -445,6 +453,7 @@ export function ItemRow({
           role="checkbox"
           aria-checked={checked}
           aria-label={item.title}
+          aria-describedby={stage ? 'stage-' + item.id : undefined}
           aria-busy={saving || undefined}
           aria-disabled={busy || saving || undefined}
           onClick={busy || saving ? undefined : (event) => onMark(event.detail === 0)}
