@@ -61,7 +61,7 @@ import {
   type BrowsePlace,
   type Highlight,
 } from './ui.js'
-import { local, openChannel, ownerSpace, rememberSpace, watchForeground } from './session.js'
+import { local, openChannel, ownerSpace, rememberSpace, socialDemo, watchForeground } from './session.js'
 import {
   ConnectionError,
   PhoneAccessError,
@@ -835,6 +835,16 @@ function App({
             {page === 'challenges' ? 'Создать челлендж' : 'Добавить'}
           </button>
         </header>
+        {socialDemo && day && state.space !== 'demo' && (
+          <div className="demo-community">
+            <span>
+              Демо · <bdi>{state.name}</bdi>
+            </span>
+            <button className="text-button" onClick={() => navigate('community')}>
+              <UsersRound size={18} /> Лента друзей <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
         {!modal && alert}
         {day && (
           <Dashboard
@@ -1028,7 +1038,9 @@ function App({
               logout={logout}
             />
           )}
-          {modal.type === 'phone' && <Phone />}
+          {modal.type === 'phone' && (
+            <Phone demoOwner={socialDemo && state.space === 'personal' ? state.name : undefined} />
+          )}
           {modal.type === 'thanks' && (
             <ThanksPreview
               current={item?.gratitude}

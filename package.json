@@ -13,6 +13,7 @@
     "build": "npm run typecheck && vite build && tsc -p tsconfig.server.json",
     "start": "npm run build && npm run serve",
     "serve": "node dist/server/index.js",
+    "demo:social": "vite build --mode social-demo --outDir .data/social-web && node --import tsx server/index.ts --social-demo",
     "test": "node --import tsx --test tests/*.test.ts",
     "build:test": "npm run typecheck && vite build --outDir test-results/web && tsc -p tsconfig.server.json --outDir test-results/backend",
     "test:ui": "npm run build:test && node --import tsx tests/browser.ts",

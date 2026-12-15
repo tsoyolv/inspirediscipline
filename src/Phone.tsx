@@ -16,7 +16,8 @@ import {
 
 type Directory = { profiles: Profile[]; available: boolean; active: string[] }
 
-export function Phone() {
+export function Phone({ demoOwner }: { demoOwner?: string }) {
+  const ownerLabel = demoOwner || 'Мой телефон'
   const [directory, setDirectory] = useState<Directory>()
   const [choice, choose] = useState('personal')
   const [name, setName] = useState('')
@@ -142,7 +143,7 @@ export function Phone() {
             Для кого
             <span className="recipient-picker" ref={picker}>
               <span aria-hidden="true">
-                <bdi>{recipient?.name ?? (creating ? 'Новый пользователь' : 'Мой телефон')}</bdi>
+                <bdi>{recipient?.name ?? (creating ? 'Новый пользователь' : ownerLabel)}</bdi>
                 {recipient && <small className="account-id">Профиль · {shortId(recipient.id)}</small>}
               </span>
               <ChevronDown size={19} aria-hidden="true" />
@@ -156,7 +157,7 @@ export function Phone() {
                   choose(e.target.value)
                 }}
               >
-                <option value="personal">Мой телефон</option>
+                <option value="personal">{ownerLabel}</option>
                 <option value="new">Новый пользователь</option>
                 {recipients.map((p) => (
                   <option value={p.id} key={p.id}>
@@ -183,7 +184,9 @@ export function Phone() {
           {!issue && (
             <p>
               {choice === 'personal'
-                ? 'Код откроет ваш личный план и демо. Для другого человека выберите «Новый пользователь».'
+                ? demoOwner
+                  ? 'Код откроет этот же демопрофиль на телефоне. Чтобы увидеть ленту глазами друга, выберите другое имя в списке.'
+                  : 'Код откроет ваш личный план и демо. Для другого человека выберите «Новый пользователь».'
                 : creating
                   ? 'После входа имя увидят участники сообщества, а вы станете друзьями. Личный план останется приватным. Для повторного входа выберите имя в списке.'
                   : 'Сверьте номер профиля. Код откроет дела и прогресс выбранного пользователя.'}
@@ -215,7 +218,9 @@ export function Phone() {
               <p role="status">
                 {recipient
                   ? 'Покажите код только владельцу профиля.'
-                  : 'Код откроет ваш личный план и демо.'}{' '}
+                  : demoOwner
+                    ? 'Код откроет выбранный демопрофиль.'
+                    : 'Код откроет ваш личный план и демо.'}{' '}
                 Подключите телефон к тому же Wi-Fi и наведите камеру на код. Он действует один раз до{' '}
                 {new Date(issue.expires).toLocaleTimeString('ru-RU', {
                   hour: '2-digit',

@@ -4,9 +4,10 @@ import { chromium } from 'playwright-core'
 import { phoneAddresses } from '../server/network.js'
 
 // Smoke check for a running installation. Never issue or consume an invitation.
-const port = Number(process.env.PORT ?? 4317)
+const socialDemo = process.argv.includes('--social-demo')
+const port = socialDemo ? 4318 : Number(process.env.PORT ?? 4317)
 const local = 'http://127.0.0.1:' + port
-const html = await readFile('dist/web/index.html', 'utf8')
+const html = await readFile(socialDemo ? '.data/social-web/index.html' : 'dist/web/index.html', 'utf8')
 const get = (url: string) => fetch(url, { signal: AbortSignal.timeout(6000), redirect: 'error' })
 const matchesBuild = async (origin: string) => {
   const res = await get(origin + '/')
@@ -47,14 +48,20 @@ try {
       await button('Открыть на телефоне').click()
       const recipient = page.getByLabel('Для кого')
       assert.equal(await recipient.inputValue(), 'personal')
+      if (socialDemo) assert.ok((await recipient.locator('option').count()) >= 21)
       await button('Получить QR-код').waitFor()
       await recipient.selectOption('new')
       assert.ok(await button('Создать приглашение').isDisabled())
       assert.equal(await page.locator('.qr svg').count(), 0)
       await button('Закрыть').click()
-      await button('Мой профиль').click()
-      await button('Открыть личный план').click()
-      await button('Сообщество').click()
+      if (socialDemo) {
+        await button('Лента друзей').click()
+        await page.getByRole('region', { name: 'Достижения' }).getByRole('article').first().waitFor()
+      } else {
+        await button('Мой профиль').click()
+        await button('Открыть личный план').click()
+        await button('Сообщество').click()
+      }
       await button('Люди').click()
       await button('Рейтинг дисциплины').waitFor()
       await button('Челленджи').click()

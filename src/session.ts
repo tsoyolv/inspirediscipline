@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import type { Session, Space } from '../shared/model.js'
 import { requestId } from './api.js'
 
@@ -92,7 +93,11 @@ export function readPhoneLink() {
 }
 
 // Each tab keeps its own choice, including QR logins without a document reload.
-const chosen = storage('sessionStorage', 'space') ?? storage('localStorage', 'space')
+export const socialDemo = import.meta.env.MODE === 'social-demo'
+const chosen =
+  storage('sessionStorage', 'space') ??
+  storage('localStorage', 'space') ??
+  (socialDemo ? 'personal' : 'demo')
 export let ownerSpace: 'personal' | 'demo' = chosen === 'personal' ? 'personal' : 'demo'
 storage('sessionStorage', 'space', ownerSpace)
 
