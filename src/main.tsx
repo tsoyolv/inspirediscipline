@@ -1042,6 +1042,7 @@ function App({
             browseInvitations={() => openBoard(invitations)}
             showChallenge={showChallenge}
             refreshPlan={() => load()}
+            notify={notify}
             share={offerResults()}
             token={token}
             expired={expired}

@@ -384,11 +384,11 @@ export function focusMarkControl(control: HTMLButtonElement) {
 
 // Keep identifiers, never detached DOM nodes or copies of a previous feed.
 // In particular an author can have several posts with identical names.
-export function rememberPlace(control?: HTMLButtonElement) {
+export function rememberPlace(control?: HTMLElement | null) {
   if (!control?.id) return
   const group = control.id.split('-')[0] + '-'
   const ids = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('button[id^="' + group + '"]'),
+    document.querySelectorAll<HTMLElement>(control.tagName + '[id^="' + group + '"]'),
     (b) => b.id,
   )
   const at = ids.indexOf(control.id)

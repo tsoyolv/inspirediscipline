@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight, Heart, Send, Sprout, Trash2 } from 'lucide-react'
 import { canShareResult, type Account, type AvatarName, type Item } from '../shared/model.js'
 import {
@@ -12,7 +12,7 @@ import {
   type Post,
   type Reaction,
 } from '../shared/community.js'
-import { Avatar, completionText, formatPlanDate, Icon, VerifyChange } from './ui.js'
+import { Avatar, completionText, formatPlanDate, Icon, keepInView, VerifyChange } from './ui.js'
 import { ReceivedThanks } from './Gratitude.js'
 
 export interface Ideas {
@@ -169,8 +169,13 @@ export function SharePreview({
   )
 }
 
-export type ReactionFailure = { key: Reaction; message: string }
-type CheckReaction = (button: HTMLButtonElement) => Promise<boolean>
+export type PostFailure =
+  { type: 'react'; key: Reaction; message: string } | { type: 'withdraw'; message: string }
+export type PostInteraction = (
+  post: Post,
+  source: HTMLButtonElement,
+  action?: Extract<CommunityAction, { post: string }>,
+) => Promise<boolean>
 
 function PostActions({
   post,
@@ -179,33 +184,68 @@ function PostActions({
   busy,
   change,
   failure,
-  checkReaction,
 }: {
   post: Post
   own: boolean
   preview: boolean
   busy: boolean
-  change: (action: CommunityAction) => void
-  failure?: ReactionFailure
-  checkReaction: CheckReaction
+  change: PostInteraction
+  failure?: PostFailure
 }) {
   const [confirming, confirm] = useState(false)
+  const prompt = useRef<HTMLDivElement>(null)
+  const remove = useRef<HTMLButtonElement>(null)
+  const cancelled = useRef(false)
+  useLayoutEffect(() => {
+    const target = confirming ? prompt.current : cancelled.current ? remove.current : null
+    cancelled.current = false
+    if (!target) return
+    target.focus({ preventScroll: true })
+    keepInView(target, 'nearest')
+  }, [confirming])
+  const cancel = () => {
+    cancelled.current = true
+    confirm(false)
+  }
+  const id = (key: Reaction) => 'reaction-' + post.id + '-' + key
+  if (failure && !preview)
+    return (
+      <VerifyChange
+        message={failure.message}
+        buttonId={failure.type === 'react' ? id(failure.key) : undefined}
+        refresh={(button) => change(post, button)}
+        busy={busy}
+      />
+    )
   if (own) {
     if (confirming)
       return (
-        <div className="post-confirm">
-          <p>
+        <div
+          className="post-confirm"
+          ref={prompt}
+          tabIndex={-1}
+          role="group"
+          aria-label={'Убрать запись «' + post.title + '»?'}
+          aria-describedby={'removal-' + post.id}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !busy) cancel()
+          }}
+        >
+          <p id={'removal-' + post.id}>
             Убрать запись, реакции, благодарности и число стартов? Личные привычки и отметки сохранятся у
             всех.
           </p>
           <div className="split">
-            <button className="text-button muted" disabled={busy} onClick={() => confirm(false)}>
+            <button className="text-button muted" disabled={busy} onClick={cancel}>
               Отмена
             </button>
             <button
               className="secondary"
               disabled={busy}
-              onClick={() => change({ type: 'withdraw', post: post.id })}
+              onClick={(event) => {
+                confirm(false)
+                change(post, event.currentTarget, { type: 'withdraw', post: post.id })
+              }}
             >
               Убрать запись
             </button>
@@ -224,7 +264,12 @@ function PostActions({
           {!active.length && <small>Запись видят все участники</small>}
         </div>
         {!preview && (
-          <button className="text-button muted" disabled={busy} onClick={() => confirm(true)}>
+          <button
+            className="text-button muted"
+            ref={remove}
+            disabled={busy}
+            onClick={() => confirm(true)}
+          >
             <Trash2 size={16} />
             Убрать
           </button>
@@ -232,16 +277,6 @@ function PostActions({
       </div>
     )
   }
-  const id = (key: Reaction) => 'reaction-' + post.id + '-' + key
-  if (failure)
-    return (
-      <VerifyChange
-        message={failure.message}
-        buttonId={id(failure.key)}
-        refresh={checkReaction}
-        busy={busy}
-      />
-    )
   return (
     <div className="reactions" role="group" aria-label="Поддержать автора">
       {reactionKeys.map((key) => {
@@ -256,7 +291,13 @@ function PostActions({
             aria-description={'Всего таких реакций — ' + post.totals[key]}
             aria-pressed={selected}
             title={label}
-            onClick={() => change({ type: 'react', post: post.id, reaction: selected ? null : key })}
+            onClick={(event) =>
+              change(post, event.currentTarget, {
+                type: 'react',
+                post: post.id,
+                reaction: selected ? null : key,
+              })
+            }
           >
             {emoji}
             {post.totals[key] > 0 && <b>{post.totals[key]}</b>}
@@ -270,7 +311,6 @@ function PostActions({
 export function Feed({
   data,
   unverified,
-  checkReaction,
   space,
   name,
   avatar,
@@ -285,15 +325,14 @@ export function Feed({
   ideas,
 }: {
   data: CommunityState
-  unverified: Record<string, ReactionFailure>
-  checkReaction: CheckReaction
+  unverified: Record<string, PostFailure>
   space: Account
   name: string
   avatar?: AvatarName
   today: string
   author?: Account
   busy: boolean
-  change: (action: CommunityAction) => void
+  change: PostInteraction
   open: (id: Account, source: HTMLButtonElement) => void
   habits: () => void
   share?: () => void
@@ -351,7 +390,13 @@ export function Feed({
           </>
         )
         return (
-          <article className="card post" key={post.id} aria-label={post.title}>
+          <article
+            className="card post"
+            key={post.id}
+            id={'publication-' + post.id}
+            tabIndex={-1}
+            aria-label={post.title}
+          >
             <div className="split">
               {author ? (
                 <div className="post-author grow">{heading}</div>
@@ -379,7 +424,6 @@ export function Feed({
               busy={busy}
               change={change}
               failure={unverified[post.id]}
-              checkReaction={checkReaction}
             />
             {!own && (
               <button

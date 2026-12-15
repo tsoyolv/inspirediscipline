@@ -11,7 +11,7 @@ import {
 import { call, OfflineError, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
 import { Avatar, Tabs, rememberPlace, restorePlace, type BrowsePlace } from './ui.js'
-import { Feed, type Ideas, type ReactionFailure } from './Feed.js'
+import { Feed, type Ideas, type PostFailure, type PostInteraction } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
 import { Support, supportError, type SupportFailure } from './Support.js'
 import './community.css'
@@ -198,6 +198,7 @@ export function Community({
   browseInvitations,
   showChallenge,
   refreshPlan,
+  notify,
   share,
   ideas,
   name,
@@ -218,6 +219,7 @@ export function Community({
   browseInvitations: () => void
   showChallenge: (id: string, source: HTMLButtonElement) => void
   refreshPlan: () => void
+  notify: (message: string) => void
   share?: () => void
   ideas: Ideas
   name: string
@@ -245,8 +247,9 @@ export function Community({
       : undefined
   const [error, setError] = useState<{ message: string; refresh: boolean }>()
   const [unchecked, setUnchecked] = useState<SupportFailure>()
-  const [unverified, setUnverified] = useState<Record<string, ReactionFailure>>({})
-  const reactionPlace = useRef<BrowsePlace>(undefined)
+  const [unverified, setUnverified] = useState<Record<string, PostFailure>>({})
+  const postPlace = useRef<BrowsePlace>(undefined)
+  const checkPublications = useRef(false)
   const inlineCheck =
     (unchecked && support) ||
     ((profile || section !== 'people') && data?.posts.some((post) => unverified[post.id]))
@@ -259,16 +262,24 @@ export function Community({
   }, [data, ready])
 
   useLayoutEffect(() => {
-    restorePlace(reactionPlace.current)
-    reactionPlace.current = undefined
+    restorePlace(postPlace.current)
+    postPlace.current = undefined
   }, [snapshot])
 
-  async function checkReaction(button: HTMLButtonElement) {
-    const place = rememberPlace(button)
-    reactionPlace.current = place
-    const updated = await update()
-    if (!updated && reactionPlace.current === place) reactionPlace.current = undefined
-    return updated === true
+  const changePost: PostInteraction = async (post, button, action) => {
+    const own = post.author === space
+    // On removal focus the neighbouring article, never its delete button.
+    const place = rememberPlace(own ? button.closest('article') : action ? undefined : button)
+    postPlace.current = place
+    const state = await update(action)
+    if (!state && postPlace.current === place) postPlace.current = undefined
+    if (state && own)
+      notify(
+        state.posts.some((p) => p.id === post.id)
+          ? 'Запись по-прежнему видна'
+          : 'Запись убрана. Привычки сохранены',
+      )
+    return !!state
   }
 
   // The phone may be offline or asleep when the server day changes. Drop the
@@ -308,17 +319,32 @@ export function Community({
       const start = new Date()
       const supportUntil = start.getTime() + msToMidnight(start)
       const state = await call<CommunityState>(path, action, token)
-      if (action?.type === 'withdraw' || action?.type === 'follow') refreshPlan()
+      const changedPlan = action?.type === 'withdraw' || action?.type === 'follow'
+      if (changedPlan) refreshPlan()
       if (sequence.current !== id) return
-      if (state.support && state.support.day !== today) refreshPlan()
+      if (!changedPlan && (checkPublications.current || (state.support && state.support.day !== today)))
+        refreshPlan()
+      checkPublications.current = false
       setSnapshot({ ...state, supportUntil })
       setUnchecked(undefined)
       setUnverified({})
       setError(undefined)
-      return true
+      return state
     } catch (e) {
       if (sequence.current !== id) return
       if (e instanceof PhoneAccessError && expired) return expired()
+      if (action?.type === 'withdraw') {
+        // A lost response can leave the plan's publishedResult flag stale.
+        // The next successful read also refreshes eligibility to share.
+        checkPublications.current = true
+        const message =
+          e instanceof OfflineError
+            ? 'Нет связи с Mac. Запись может быть видна другим. Обновите ленту для проверки.'
+            : (e as Error).message
+        setUnverified((prev) => ({ ...prev, [action.post]: { type: 'withdraw', message } }))
+        setError(undefined)
+        return
+      }
       if (action?.type === 'react') {
         const key = action.reaction ?? data?.posts.find((p) => p.id === action.post)?.mine
         if (key) {
@@ -327,7 +353,7 @@ export function Community({
             e instanceof OfflineError
               ? 'Нет связи с Mac. Проверьте, ' + check + ' реакция «' + reactions[key][1] + '».'
               : (e as Error).message
-          setUnverified((prev) => ({ ...prev, [action.post]: { key, message } }))
+          setUnverified((prev) => ({ ...prev, [action.post]: { type: 'react', key, message } }))
           setError(undefined)
           return
         }
@@ -426,7 +452,7 @@ export function Community({
           support={support}
           busy={busy || !!unchecked}
           unchecked={unchecked}
-          refresh={async () => (await update()) === true}
+          refresh={async () => !!(await update())}
           change={update}
           findFriends={() => select('people')}
         />
@@ -470,10 +496,9 @@ export function Community({
               key={profile ?? section}
               data={data}
               unverified={unverified}
-              checkReaction={checkReaction}
               ideas={ideas}
               busy={busy}
-              change={update}
+              change={changePost}
               open={open}
               space={space}
               author={author}
