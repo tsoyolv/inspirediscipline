@@ -49,6 +49,8 @@ import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
 import { shortId } from './session.js'
 import { StartSharing } from './Feed.js'
+import { personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
+import { Milestones, Practice, type ProgressActions } from './Practice.js'
 
 export function Details({
   state,
@@ -83,6 +85,8 @@ export function Details({
     scheduled(item, date) &&
     (!item.challenge || !finished(item) || checked)
   const from = date > today ? today : date
+  const record = habit && personalRecord(item, from, today)
+  const returning = date === today ? returnStatus(item, today) : undefined
   const progress = goalProgress(item, from, today)
   const completed = progressThrough(item, from)
   const earned = completed * item.points
@@ -123,6 +127,12 @@ export function Details({
         {habit && (
           <span>
             Серия<b>{streak(item, from, today)} дн.</b>
+          </span>
+        )}
+        {record && (
+          <span>
+            {from < today ? 'Рекорд к этой дате' : 'Личный рекорд'}
+            <b>{record.count} дн.</b>
           </span>
         )}
       </div>
@@ -185,6 +195,13 @@ export function Details({
             <small>Закрашено — выполнено, в рамке — без отметки</small>
           </div>
         </>
+      )}
+      {returning && (
+        <p className="return-hint">
+          {returning === 'ready'
+            ? 'Можно продолжить сегодня. Все предыдущие отметки и очки сохранены.'
+            : 'С возвращением! Первый шаг после паузы уже в истории.'}
+        </p>
       )}
       {canMark && (
         <button
@@ -262,7 +279,7 @@ function pointLabel(total: number) {
   return form === 'one' ? 'очко' : form === 'few' ? 'очка' : 'очков'
 }
 
-export function Stats({ state }: { state: State }) {
+export function Stats({ state, ...actions }: { state: State } & ProgressActions) {
   const { total, count, level, xp, scores } = summary(state.items)
   const colors = ['#1b9476', '#8c7bd1', '#e9a23c', '#d97a96']
   let start = 0
@@ -271,9 +288,22 @@ export function Stats({ state }: { state: State }) {
     start += total ? (score * 100) / total : 0
     return colors[k] + ' ' + from + '% ' + start + '%'
   })
-  const best = Math.max(0, ...state.items.filter((i) => !i.archived).map((i) => streak(i, state.today)))
+  const result = practiceSummary(state.items, state.today)
   return (
     <div className="cards stats">
+      <Practice
+        result={result}
+        today={state.today}
+        demo={state.space === 'demo'}
+        hasHabit={state.items.some(
+          (i) =>
+            i.kind === 'habit' &&
+            !i.archived &&
+            !periodEnded(i, state.today) &&
+            !(i.challenge && finished(i)),
+        )}
+        {...actions}
+      />
       <section className="card stack">
         <div className="split">
           <h2>Уровень {level}</h2>
@@ -281,9 +311,12 @@ export function Stats({ state }: { state: State }) {
         </div>
         <div>
           <p>
-            {xp} из {levelSize} очков до следующего уровня
+            Личный опыт · {xp} из {levelSize} очков
           </p>
           <Bar n={xp} total={levelSize} />
+          <small className="level-hint">
+            До следующего уровня ещё {levelSize - xp} {pointLabel(levelSize - xp)}
+          </small>
         </div>
         <div className="facts">
           <span>
@@ -293,10 +326,11 @@ export function Stats({ state }: { state: State }) {
             Всего выполнений<b>{count}</b>
           </span>
           <span>
-            Лучшая текущая серия<b>{best} дн.</b>
+            Лучшая текущая серия<b>{result.current} дн.</b>
           </span>
         </div>
       </section>
+      <Milestones result={result} today={state.today} open={actions.open} />
       <section className="card stack">
         <h2>Сферы жизни</h2>
         <div

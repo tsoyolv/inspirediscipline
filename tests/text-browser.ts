@@ -100,7 +100,7 @@ export async function checkText(
       await row.waitFor()
       await checkWidths(p)
       await tap('Прогресс')
-      await p.locator('.stats').getByText(title).waitFor()
+      await p.locator('.stats .facts').getByText(title).waitFor()
       await checkWidths(p)
       await tap('Челленджи')
       const result = p.locator('.challenges button.card').filter({ hasText: title })

@@ -326,8 +326,11 @@ export function scheduled(item: Item, date: string) {
   if (item.challenge && finished(item) && date > item.log.at(-1)!.date) return false
   return habitDue(scheduleAt(item, date), date)
 }
-export function streak(item: Item, date: string, today = date) {
-  if (item.kind === 'task' || !item.log.length) return 0
+// Runs in reverse chronological order. The first run may be empty when a
+// scheduled day has passed since the last mark. Older runs survive that gap.
+// `first` is an index into the chronological log, including for past views.
+export function* habitSeries(item: Item, date: string, today = date) {
+  if (item.kind === 'task' || !item.log.length) return
   if (item.rules?.end && item.rules.end < date) date = item.rules.end
   // ISO calendar dates parse at UTC midnight. Only gaps need a schedule lookup.
   const day = 86400000
@@ -342,8 +345,8 @@ export function streak(item: Item, date: string, today = date) {
     days: rule.days,
   }))
   let index = rules.length - 1
-  let count = 0
-  for (let i = progressThrough(item, date) - 1; i >= 0; i--) {
+  let end = progressThrough(item, date)
+  for (let i = end - 1; i >= 0; i--) {
     const completed = Date.parse(item.log[i].date)
     while (cursor > completed) {
       while (cursor < rules[index].from) index--
@@ -352,13 +355,19 @@ export function streak(item: Item, date: string, today = date) {
         cursor = rule.from - day
         continue
       }
-      if (cursor !== openDay && rule.days.includes(weekday(cursor))) return count
+      if (cursor !== openDay && rule.days.includes(weekday(cursor))) {
+        yield { first: i + 1, count: end - i - 1 }
+        end = i + 1
+        break
+      }
       cursor -= day
     }
-    count++
     cursor = completed - day
   }
-  return count
+  if (end) yield { first: 0, count: end }
+}
+export function streak(item: Item, date: string, today = date) {
+  return habitSeries(item, date, today).next().value?.count ?? 0
 }
 export function summary(items: Item[]) {
   const scores = { health: 0, learning: 0, work: 0, people: 0 }

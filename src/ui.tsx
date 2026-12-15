@@ -32,12 +32,13 @@ import {
   goalProgress,
   scheduleAt,
   scheduled,
-  streak,
+  habitSeries,
   weekdays,
   type AvatarName,
   type Item,
   type SymbolName,
 } from '../shared/model.js'
+import { returnStatus } from '../shared/progress.js'
 
 const icons = {
   water: [GlassWater, 'blue', 'Вода'],
@@ -376,7 +377,12 @@ export function ItemRow({
 }) {
   const entry = date ? entryOn(item, date) : undefined
   const checked = !!entry
-  const count = date && !item.challenge ? streak(item, date < today ? date : today, today) : 0
+  const run =
+    date && (!item.challenge || date === today)
+      ? habitSeries(item, date < today ? date : today, today).next().value
+      : undefined
+  const count = run?.count ?? 0
+  const returning = run && date === today ? returnStatus(item, today, run) : undefined
   const label = item.challenge ? 'Челлендж' : item.kind === 'habit' ? 'Привычка' : 'Задача'
   const rule = date ? scheduleAt(item, date) : item
   const amount = entry?.points ?? rule.points
@@ -408,7 +414,14 @@ export function ItemRow({
                   </span>
                 )}
                 {item.archived && <span>В архиве</span>}
+                {returning && (
+                  <span className="return-tag">
+                    <Sprout size={14} />
+                    {returning === 'returned' ? 'С возвращением' : 'Продолжить'}
+                  </span>
+                )}
                 {!item.archived &&
+                  !returning &&
                   (!rule.time || (item.kind === 'task' && !count)) &&
                   !item.challenge && <span>{label}</span>}
               </>

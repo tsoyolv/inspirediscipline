@@ -758,7 +758,17 @@ function App({
             />
           </div>
         )}
-        {page === 'stats' && <Stats state={state} />}
+        {page === 'stats' && (
+          <Stats
+            state={state}
+            open={(item, date) => setModal({ type: 'detail', id: item.id, date })}
+            plan={(day) => {
+              navigate('day')
+              selectDay(day)
+            }}
+            start={() => setModal({ type: 'editor', kind: 'habit' })}
+          />
+        )}
         {page === 'community' && state.space !== 'demo' && (
           <Community
             key={state.space}

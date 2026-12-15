@@ -1,0 +1,147 @@
+.stats > .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.card.practice-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: clamp(14px, 4vw, 22px);
+  background: linear-gradient(155deg, #ddf5e9, #fff 75%);
+  border-color: #cee6d9;
+  container-type: inline-size;
+}
+.practice-heading,
+.practice-dates {
+  flex-wrap: wrap;
+}
+.practice-heading h2 {
+  color: #145844;
+  font-size: 1.375rem;
+}
+.practice-heading small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #3a695b;
+}
+.practice-dates {
+  color: #49675d;
+  font-size: 0.8125rem;
+}
+.practice-dates b {
+  color: #145844;
+}
+.practice-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.practice-grid button {
+  border-radius: 12px;
+  min-height: 44px;
+  background: #edf2ef;
+  color: #4a6058;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+}
+.practice-grid .practiced {
+  background: var(--primary);
+  color: white;
+}
+.practice-grid [aria-current] {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+.practice-grid .practiced[aria-current] {
+  box-shadow:
+    inset 0 0 0 2px var(--text),
+    inset 0 0 0 4px white;
+}
+@container (width < 16rem) {
+  .practice-grid {
+    grid-template-columns: repeat(auto-fit, minmax(2.4rem, 1fr));
+  }
+}
+.practice-card > small {
+  color: #46655b;
+  line-height: 1.5;
+}
+.practice-next {
+  border-top: 1px solid #d5e7de;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 14px;
+}
+.practice-next .split {
+  gap: 13px;
+}
+.practice-next strong {
+  color: #4a635a;
+  font-weight: 580;
+  font-size: 0.875rem;
+}
+.level-hint,
+.record-link small:last-child {
+  margin-top: 6px;
+}
+.return-hint {
+  color: #115c47;
+  background: var(--mint);
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 0.8125rem;
+}
+.meta .return-tag {
+  color: #116852;
+  font-weight: 740;
+}
+.milestone,
+.record-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.milestone-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+}
+.record-link {
+  padding: 14px 12px;
+  border-radius: 16px;
+  background: #fff8eb;
+}
+.record-link .milestone-icon {
+  color: #916016;
+}
+.record-link strong {
+  font-size: 1.125rem;
+  display: block;
+  margin-block: 2px;
+}
+.record-link small {
+  color: #765022;
+  font-weight: 650;
+}
+.record-link .grow > span {
+  font-size: 0.875rem;
+  font-weight: 580;
+}
+.milestones details {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.milestones summary {
+  color: var(--primary);
+  font-size: 0.875rem;
+  font-weight: 740;
+  padding-block: 12px;
+  cursor: pointer;
+}
+.milestones p + p {
+  margin-top: 10px;
+}
