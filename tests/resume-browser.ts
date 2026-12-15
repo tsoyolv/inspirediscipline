@@ -6,6 +6,7 @@ import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
 import { shift } from '../shared/model.js'
+import { day as fixtureDay, participant } from './discipline-fixture.js'
 
 const hide = (p: Page) =>
   p.evaluate(() => {
@@ -31,6 +32,11 @@ export async function checkResume(browser: Browser, snap: (p: Page, name: string
   const errors: string[] = []
   try {
     await initialize(db, day)
+    const author = await participant(db, 'Лена')
+    const reader = await participant(db)
+    const title = 'Прочитать рассказ'
+    const challenge = await author.publish(title)
+    const habit = await reader.join(challenge)
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
@@ -145,10 +151,71 @@ export async function checkResume(browser: Browser, snap: (p: Page, name: string
         day,
       )
       assert.equal(reads, 4)
+
+      // This write never reached the server. Waking must not send it automatically
+      // or change its date. Also cover an undo from the previous year.
+      await p.unroute('**/api/state*')
+      const undo = width === 430
+      const offset = undo ? 16 : 1
+      day = fixtureDay(offset)
+      if (undo) await reader.act({ type: 'mark', id: habit, date: day, done: true }, offset)
+      const before = (await author.act(undefined, offset)).publicChallenges
+      await tap('Демо')
+      await tap('Открыть личный план')
+      const check = p.getByRole('checkbox', { name: title })
+      await check.waitFor()
+      assert.equal(await check.isChecked(), undo)
+      assert.equal(await calendar.inputValue(), day)
+      const attempts: { key: string; date: string; done: boolean }[] = []
+      await p.route('**/api/state*', (route) => {
+        const request = route.request()
+        if (request.method() !== 'POST') return route.continue()
+        const { date, done } = request.postDataJSON()
+        attempts.push({ key: request.headers()['idempotency-key'], date, done })
+        return attempts.length === 1 ? route.abort('failed') : route.continue()
+      })
+      const previous = day
+      await check.tap()
+      const alert = p.getByRole('alert')
+      await alert.getByText(title).waitFor()
+      await hide(p)
+      day = shift(day, 1)
+      await p.clock.fastForward(32000)
+      await wake(p)
+      await p.waitForFunction(
+        (d) => document.querySelector<HTMLInputElement>('.calendar input')?.value === d,
+        day,
+      )
+      const dateText = undo ? '31 декабря 2026' : '16 декабря'
+      await alert.getByText((undo ? 'Снять отметку' : 'Отметить') + ' · ' + dateText).waitFor()
+      assert.equal(attempts.length, 1)
+      await snap(p, 'overnight-retry-' + width)
+      await tap('Повторить')
+      const notice = p.getByRole('status').filter({ hasText: dateText })
+      await notice.filter({ hasText: undo ? 'Отметка снята' : 'Выполнено' }).waitFor()
+      assert.equal(attempts.length, 2)
+      assert.deepEqual(attempts[1], attempts[0])
+      assert.equal(attempts[0].date, previous)
+      assert.equal(attempts[0].done, !undo)
+      assert.equal(await check.isChecked(), false)
+      assert.equal(await calendar.inputValue(), day)
+      await snap(p, 'overnight-saved-' + width)
+      const entry = (await reader.act(undefined, offset + 1)).items.find((i) => i.id === habit)!
+      assert.equal(
+        entry.log.some((e) => e.date === previous),
+        !undo,
+      )
+      assert.equal(
+        entry.log.some((e) => e.date === day),
+        false,
+      )
+      assert.deepEqual((await author.act(undefined, offset + 1)).publicChallenges, before)
       await p.close()
     }
     assert.deepEqual(errors, [])
-    console.log('OK: mobile resume, midnight, unsaved input, pending mark, page restore and filters')
+    console.log(
+      'OK: mobile resume, midnight, unsaved input, pending mark, dated retry and undo across New Year, page restore and filters',
+    )
   } finally {
     server.close()
     await db.close()

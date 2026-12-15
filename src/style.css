@@ -1264,6 +1264,33 @@ main > .alert {
   grid-template-columns: minmax(0, 1fr) auto auto;
   overflow-wrap: anywhere;
 }
+.alert > span:has(.retry-action) {
+  min-width: 0;
+  text-wrap: balance;
+}
+.retry-action,
+.retry-item {
+  display: block;
+}
+.retry-item {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+@media (max-height: 499px) {
+  .alert:has(.retry-action) {
+    line-height: 1.2;
+    padding-block: 4px;
+  }
+  /* At high zoom keep the buttons visible even if the message needs scrolling. */
+  main > .alert:has(.retry-action) {
+    max-height: calc(100dvh - var(--safe-top) - var(--nav) - 16px);
+  }
+  main > .alert > span:has(.retry-action) {
+    overflow-y: auto;
+  }
+}
 /* Keep both actions together below the message when the text needs more room. */
 @container retry (width < 18rem) {
   .alert > span {

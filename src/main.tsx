@@ -149,6 +149,38 @@ function confirmed(current: State, mark: Mark) {
   return mark.done ? !!entry && entry.stage === mark.stage : !entry
 }
 
+function markDates(marks: Mark[], today: string) {
+  const dates = [...new Set(marks.map((m) => m.date))].sort()
+  const shown = dates.slice(0, 2).map((d) => formatPlanDate(d, today))
+  if (dates.length > shown.length) shown.push('ещё ' + (dates.length - shown.length))
+  return shown.join(', ')
+}
+
+function RetryMarks({ marks, state }: { marks: Mark[]; state: State }) {
+  const dates = markDates(marks, state.today)
+  if (marks.length > 1)
+    return (
+      <b className="retry-action">
+        Без подтверждения — {marks.length} · {dates}
+      </b>
+    )
+  const [mark] = marks
+  const item = state.items.find((i) => i.id === mark.id)
+  return (
+    <>
+      <b className="retry-action">
+        {mark.done ? 'Отметить' : 'Снять отметку'} · {dates}
+      </b>
+      {item && (
+        <span className="retry-item">
+          {mark.stage && 'Этап ' + mark.stage + ' · '}
+          {item.title}
+        </span>
+      )}
+    </>
+  )
+}
+
 function App({
   session,
   expired,
@@ -465,7 +497,7 @@ function App({
         if (marks.length > 1) {
           const change = points ? ' · ' + (points > 0 ? '+' : '') + points + ' ⚡' : ''
           notify('План обновлён' + change, marks)
-        } else if (replayed) notify('Уже сохранено')
+        } else if (replayed) notify('Уже сохранено', marks)
         else {
           // A consenting reader counts once while the copy has at least one mark.
           const item = next.items.find((i) => i.id === a.id)
@@ -677,11 +709,12 @@ function App({
   }
   const uncertainPost = modal?.type === 'share' && lastFailed?.type === 'shareAchievement'
   const uncertainThanks = modal?.type === 'thanks' && lastFailed?.type === 'setThanks'
+  const retryMarks = retry?.flatMap(({ action }) => (action.type === 'mark' ? [action] : []))
   const alert = error && (
     <div className="alert" role="alert">
-      <span>
+      <span id="save-error">
+        {!!retryMarks?.length && <RetryMarks marks={retryMarks} state={state} />}
         {error.message}
-        {retry && retry.length > 1 && ' Без подтверждения — ' + retry.length + '.'}
         {error.conflict && !item?.archived && !(modal?.type === 'editor' && modal.idea) && (
           <button
             className="reset-form"
@@ -697,6 +730,7 @@ function App({
       {retry && (
         <button
           className="retry"
+          aria-describedby="save-error"
           ref={retryButton}
           onClick={(event) => handleAlert(event.detail === 0, retry)}
         >
@@ -978,6 +1012,8 @@ function App({
       </main>
       {toast && (
         <div className="toast" role="status">
+          {toast.marks?.some((mark) => mark.date !== state.today || (day && mark.date !== date)) &&
+            markDates(toast.marks, state.today) + ' · '}
           {toast.message}
         </div>
       )}

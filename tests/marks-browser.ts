@@ -132,6 +132,7 @@ export async function checkMarks(browser: Browser, snap: (p: Page, name: string)
         } else {
           const alert = p.getByRole('alert')
           await alert.filter({ hasText: 'Без подтверждения — 2' }).waitFor()
+          await alert.getByText(/14 декабря/).waitFor()
           assert.deepEqual(await entries(), [0, 0, 1])
           assert.equal(await busy.count(), 0)
           assert.equal(writes.length, 5)
@@ -150,6 +151,24 @@ export async function checkMarks(browser: Browser, snap: (p: Page, name: string)
             // A refresh can confirm the lost response but not the unsent third mark.
             await p.evaluate(() => window.dispatchEvent(new Event('online')))
             await p.getByRole('checkbox', { name: names[1], checked: false }).waitFor()
+            await alert.getByText(names[2]).waitFor()
+            await alert.getByText('Снять отметку · 14 декабря').waitFor()
+            assert.equal(await alert.getByText(/Без подтверждения/).count(), 0)
+            await p.setViewportSize({ width: 667, height: 320 })
+            await p.evaluate(() => {
+              const style = document.documentElement.style
+              style.setProperty('--safe-top', '0px')
+              style.setProperty('--safe-bottom', '21px')
+              style.setProperty('--safe-side', '44px')
+            })
+            await checkAlert(p)
+            await p.setViewportSize({ width, height: 932 })
+            await p.evaluate(() => {
+              const style = document.documentElement.style
+              style.setProperty('--safe-top', '59px')
+              style.setProperty('--safe-bottom', '34px')
+              style.removeProperty('--safe-side')
+            })
           }
           await alert.getByRole('button', { name: 'Повторить' }).tap()
           await p.getByRole('checkbox', { name: names[2], checked: false }).waitFor()
