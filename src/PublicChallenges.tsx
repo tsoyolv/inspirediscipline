@@ -1,5 +1,14 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronRight, RefreshCw, Search, Send, Trophy, UsersRound } from 'lucide-react'
+import {
+  Check,
+  ChevronRight,
+  PlusCircle,
+  RefreshCw,
+  Search,
+  Send,
+  Trophy,
+  UsersRound,
+} from 'lucide-react'
 import {
   areas,
   canStart,
@@ -13,6 +22,7 @@ import {
   type State,
 } from '../shared/model.js'
 import type { ChallengeLink } from '../shared/community.js'
+import { discover, fullCatalog, searchText, type CatalogFilter } from '../shared/discovery.js'
 import { formatPlanDate, Icon, Points, repeatLabel } from './ui.js'
 import { shortId } from './session.js'
 import { StageList } from './Stages.js'
@@ -97,31 +107,35 @@ type OpenChallenge = (id: string) => void
 
 export function PublicBoard({
   state,
+  filter,
+  change,
   show,
   refresh,
   create,
 }: {
   state: State
+  filter: CatalogFilter
+  change: (filter: CatalogFilter) => void
   show: OpenChallenge
   refresh: () => void
   create: () => void
 }) {
-  const [query, search] = useState('')
-  const needle = query.trim().toLocaleLowerCase('ru')
-  const entries = state.publicChallenges.filter((c) =>
-    [c.plan.title, c.description, c.author.name, ...(c.rules?.stages ?? [])].some((s) =>
-      s.toLocaleLowerCase('ru').includes(needle),
-    ),
-  )
+  const { query, following, available } = filter
+  const search = (value: string) => change({ ...filter, query: value })
+  const needle = searchText(query)
+  const entries = discover(state, filter)
+  const noAuthors = following && !state.followedAuthors?.length
+  const joinedById = new Map(state.items.filter((i) => i.challenge).map((i) => [i.challenge, i]))
   return (
-    <section className="stack" aria-label="Общие челленджи">
+    <section className="stack challenge-browser" aria-label="Общие челленджи">
       <div className="split">
         <label className="community-search grow">
           <Search size={19} aria-hidden="true" />
           <input
             type="search"
             aria-label="Найти челлендж"
-            placeholder="Название, этап, условие, автор"
+            aria-description="По названию, заданию этапа, условиям или имени автора"
+            placeholder="Поиск"
             value={query}
             onChange={(e) => search(e.target.value)}
           />
@@ -130,15 +144,36 @@ export function PublicBoard({
           <RefreshCw size={17} />
         </button>
       </div>
+      <div className="catalog-filters" role="group" aria-label="Фильтры челленджей">
+        <button aria-pressed={following} onClick={() => change({ ...filter, following: !following })}>
+          {following ? <Check size={17} /> : <UsersRound size={17} />} Из подписок
+        </button>
+        <button aria-pressed={available} onClick={() => change({ ...filter, available: !available })}>
+          {available ? <Check size={17} /> : <PlusCircle size={17} />} Можно вступить
+        </button>
+      </div>
       {entries.length === 0 ? (
-        <div className="card empty">
+        <div className="card empty" role="status">
           <Trophy size={32} />
           {needle ? (
             <>
               <h2>Ничего не нашли</h2>
+              <p>
+                Попробуйте название, имя автора, условие или задание этапа.
+                {(following || available) && ' Для поиска по всему каталогу снимите фильтры.'}
+              </p>
               <button className="text-button" onClick={() => search('')}>
                 Сбросить поиск
               </button>
+            </>
+          ) : following || available ? (
+            <>
+              <h2>{noAuthors ? 'Нет челленджей из подписок' : 'Пока нет новых челленджей'}</h2>
+              <p>
+                {noAuthors
+                  ? 'Здесь появятся публикации авторов, на которых вы подписаны. Найти людей можно в разделе «Сообщество → Люди».'
+                  : 'Среди выбранных челленджей нет доступных для вступления. Уже начатые можно найти в личном плане и архиве.'}
+              </p>
             </>
           ) : (
             <>
@@ -149,13 +184,17 @@ export function PublicBoard({
               </button>
             </>
           )}
+          {(following || available) && (
+            <button className="secondary" onClick={() => change({ ...fullCatalog, query })}>
+              Снять фильтры
+            </button>
+          )}
         </div>
       ) : (
         <div className="cards">
           {entries.map((c) => {
-            const joined = state.items.find((i) => i.challenge === c.id)
-            const matchedStage =
-              needle && c.rules?.stages?.find((s) => s.toLocaleLowerCase('ru').includes(needle))
+            const joined = joinedById.get(c.id)
+            const matchedStage = needle && c.rules?.stages?.find((s) => searchText(s).includes(needle))
             return (
               <article
                 className="card stack public-card"
@@ -227,16 +266,32 @@ export function ChallengeAnnouncements({
   entries,
   show,
   title,
+  browse,
 }: {
   entries: ChallengeLink[]
   show?: OpenChallenge
   title?: string
+  browse?: () => void
 }) {
   const [all, expand] = useState(false)
-  const visible = title && !all ? entries.slice(0, 2) : entries
+  const visible = browse ? entries.slice(0, 1) : !all ? entries.slice(0, 2) : entries
   return (
-    <section className="card challenge-announcements" aria-label={title ?? 'Приглашения в челленджи'}>
-      <h3>{title ? title + ' · ' + entries.length : 'Общие челленджи'}</h3>
+    <section
+      className={'card challenge-announcements' + (browse ? ' feed-invitations' : '')}
+      aria-label={title ?? 'Приглашения в челленджи'}
+    >
+      {browse ? (
+        <div className="invitation-heading">
+          <h3>Челленджи из подписок</h3>
+          <button aria-label={'Все приглашения · ' + entries.length} onClick={browse}>
+            Все · {entries.length} <ChevronRight size={16} />
+          </button>
+        </div>
+      ) : (
+        <h3>
+          {title} · {entries.length}
+        </h3>
+      )}
       {visible.map((c) => {
         const content = (
           <>
@@ -258,7 +313,7 @@ export function ChallengeAnnouncements({
           </div>
         )
       })}
-      {title && entries.length > 2 && (
+      {!browse && entries.length > 2 && (
         <button className="text-button" aria-expanded={all} onClick={() => expand(!all)}>
           {all ? 'Свернуть' : 'Показать ещё · ' + (entries.length - 2)}
         </button>

@@ -196,10 +196,10 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     [space],
   )
   for (const c of challenges) if (!c.rules) delete c.rules
-  const shared = space === 'demo' ? [] : await publicChallenges(q)
+  const shared = space === 'demo' ? { publicChallenges: [] } : await publicChallenges(q, space)
   const start =
     space !== 'demo' && !items.length && !challenges.length
-      ? await welcome(q, space, today, shared)
+      ? await welcome(q, space, today, shared.publicChallenges)
       : undefined
   return {
     today,
@@ -209,7 +209,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     items,
     recent,
     challenges,
-    publicChallenges: shared,
+    ...shared,
     ...(start ? { welcome: start } : {}),
   }
 }

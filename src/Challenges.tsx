@@ -15,6 +15,7 @@ import {
 import { Bar, formatPlanDate, Icon, Points, Tabs } from './ui.js'
 import { Conditions, PublicBoard } from './PublicChallenges.js'
 import type { Actions } from './Dashboard.js'
+import { fullCatalog, type CatalogFilter } from '../shared/discovery.js'
 
 export function Challenges({
   state,
@@ -22,16 +23,16 @@ export function Challenges({
   open,
   act,
   editDraft,
-  shared,
-  selectShared,
+  board,
+  selectBoard,
   preview,
   show,
   refresh,
 }: Actions & {
   act: (a: Action) => void
   editDraft: (draft?: LocalChallenge) => void
-  shared: boolean
-  selectShared: (value: boolean) => void
+  board?: CatalogFilter
+  selectBoard: (value: CatalogFilter | undefined) => void
   preview: (draft: LocalChallenge) => void
   show: (id: string) => void
   refresh: () => void
@@ -116,7 +117,7 @@ export function Challenges({
       </section>
     )
   return (
-    <div className="sections challenges">
+    <div className={board ? 'sections challenges browsing' : 'sections challenges'}>
       <button className="primary mobile-only" onClick={() => editDraft()}>
         <Plus size={20} />
         Создать челлендж
@@ -124,15 +125,22 @@ export function Challenges({
       {state.space !== 'demo' && (
         <Tabs
           labels={{ mine: 'Мои', shared: 'Общие' }}
-          value={shared ? 'shared' : 'mine'}
+          value={board ? 'shared' : 'mine'}
           select={(v) => {
-            selectShared(v === 'shared')
+            selectBoard(v === 'shared' ? (board ?? fullCatalog) : undefined)
             if (v === 'shared') refresh()
           }}
         />
       )}
-      {shared && state.space !== 'demo' ? (
-        <PublicBoard state={state} show={show} refresh={refresh} create={() => editDraft()} />
+      {board && state.space !== 'demo' ? (
+        <PublicBoard
+          state={state}
+          filter={board}
+          change={selectBoard}
+          show={show}
+          refresh={refresh}
+          create={() => editDraft()}
+        />
       ) : (
         <>
           {drafts.length > 0 && (

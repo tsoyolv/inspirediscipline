@@ -11,6 +11,7 @@ import { checkStages } from './stages-browser.js'
 import { checkWelcome } from './welcome-browser.js'
 import { checkResults } from './result-browser.js'
 import { checkGratitude } from './gratitude-browser.js'
+import { checkDiscovery } from './discovery-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkMembers } from './member-browser.js'
@@ -55,6 +56,7 @@ const snap = async (p: Page, name: string) => {
 }
 try {
   await checkContrast(browser, url, snap)
+  await checkDiscovery(browser, snap)
   await checkGratitude(browser, snap)
   await checkResults(browser, snap)
   await checkWelcome(browser, snap)

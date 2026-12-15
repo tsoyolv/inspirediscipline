@@ -25,6 +25,47 @@
 .challenge-editor .tabs button {
   min-height: 42px;
 }
+.sections.challenges.browsing {
+  gap: 14px;
+}
+.stack.challenge-browser {
+  gap: 12px;
+}
+.challenge-browser .round {
+  min-width: 44px;
+  min-height: 44px;
+}
+.catalog-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.catalog-filters button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: 1 1 max-content;
+  max-width: 16rem;
+  min-height: 44px;
+  gap: 6px;
+  padding: 6px 9px;
+  font-size: 0.8125rem;
+  font-weight: 720;
+  border: 1px solid var(--control);
+  border-radius: 24px;
+  background: var(--paper);
+}
+.catalog-filters [aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--mint);
+  color: #146249;
+}
+.challenge-browser .empty h2 {
+  margin-bottom: 0;
+}
+.challenge-browser .empty .text-button {
+  min-height: 44px;
+}
 .challenge-limit {
   font-weight: 720;
   color: var(--primary);
@@ -107,6 +148,45 @@
 }
 .challenge-announcements small {
   margin-top: 3px;
+}
+.card.feed-invitations {
+  padding: 6px 15px 13px;
+}
+.invitation-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 6px;
+  flex-wrap: wrap;
+}
+.invitation-heading h3 {
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.invitation-heading button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+  font-size: 0.875rem;
+  color: var(--primary);
+  font-weight: 760;
+}
+.feed-invitations .split {
+  padding-top: 4px;
+  min-height: 48px;
+  gap: 10px;
+}
+.feed-invitations .grow strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.feed-invitations .grow small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .participation {
   border-top: 1px solid var(--line);

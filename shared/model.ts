@@ -108,6 +108,8 @@ export interface State {
   recent: { id: string; title: string; date: string; points: Reward }[]
   challenges: LocalChallenge[]
   publicChallenges: PublicChallenge[]
+  /** Private to this viewer. Only authors with entries in the public catalog. */
+  followedAuthors?: Account[]
   /** Present only while a non-demo plan has no items or drafts. */
   welcome?: Welcome
 }

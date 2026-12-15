@@ -39,6 +39,7 @@ import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { PublicDetails, PublishPreview } from './PublicChallenges.js'
 import { Community } from './Community.js'
+import { discover, fullCatalog, invitations, type CatalogFilter } from '../shared/discovery.js'
 import { DisciplineView, progressTabs } from './Discipline.js'
 import type { Scope } from '../shared/discipline.js'
 import type { Idea } from '../shared/community.js'
@@ -163,7 +164,7 @@ function App({
   const [visits, setVisits] = useState<{ id: Account; from?: Modal }[]>([])
   const visit = visits.at(-1)
   const page = visit ? 'community' : basePage
-  const [shared, setShared] = useState(false)
+  const [board, setBoard] = useState<CatalogFilter>()
   const [feedVersion, setFeedVersion] = useState(0)
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
@@ -213,7 +214,7 @@ function App({
     setPage(next)
     setProgress('personal')
     setScope('friends')
-    setShared(false)
+    setBoard(undefined)
     if (
       (next === 'community' || (next === 'day' && state?.welcome && page !== 'day')) &&
       !updating.current
@@ -532,7 +533,7 @@ function App({
       saved('Челлендж доступен в этом профиле', { kind: 'challenge', id: a.id, focus: true })
     }
     if (a.type === 'publishPublic') {
-      setShared(true)
+      setBoard(fullCatalog)
       saved('Челлендж опубликован в сообществе', { kind: 'challenge', id: a.id, focus: true })
     }
     if (a.type === 'withdrawPublic') saved('Челлендж снят с публикации')
@@ -696,11 +697,12 @@ function App({
     if (existing) actions.open(existing)
     else setModal({ type: 'editor', kind: 'habit', idea })
   }
-  const explore = () => {
+  const openBoard = (options: CatalogFilter) => {
     navigate('challenges')
-    setShared(true)
+    setBoard(options)
     load()
   }
+  const explore = () => openBoard(fullCatalog)
   return (
     <div className="shell">
       <aside>
@@ -837,13 +839,13 @@ function App({
         {page === 'items' && (
           <Library key={state.space} {...actions} filter={filter} setFilter={setFilter} add={addFirst} />
         )}
-        {basePage === 'challenges' && (!visit || shared) && (
+        {basePage === 'challenges' && (!visit || board) && (
           <div hidden={!!visit}>
             <Challenges
               {...actions}
               act={act}
-              shared={shared}
-              selectShared={setShared}
+              board={board}
+              selectBoard={setBoard}
               refresh={() => load()}
               show={showChallenge}
               preview={(draft) => setModal({ type: 'publishPublic', draft, request: requestId() })}
@@ -902,6 +904,8 @@ function App({
             }}
             today={state.today}
             challenges={state.publicChallenges}
+            invitations={discover(state, invitations)}
+            browseInvitations={() => openBoard(invitations)}
             showChallenge={showChallenge}
             refreshPlan={() => load()}
             share={offerResults()}

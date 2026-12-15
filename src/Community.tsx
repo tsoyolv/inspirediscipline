@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
-import { canStart, type Account, type AvatarName, type PublicChallenge } from '../shared/model.js'
+import type { Account, AvatarName, PublicChallenge } from '../shared/model.js'
 import type { CommunityAction, CommunityState, Member, PublicProfile } from '../shared/community.js'
 import { call, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
@@ -184,6 +184,8 @@ export function Community({
   visit,
   ranking,
   challenges,
+  invitations,
+  browseInvitations,
   showChallenge,
   refreshPlan,
   share,
@@ -200,6 +202,8 @@ export function Community({
   visit: (id?: Account) => void
   ranking: () => void
   challenges: PublicChallenge[]
+  invitations: PublicChallenge[]
+  browseInvitations: () => void
   showChallenge: (id: string) => void
   refreshPlan: () => void
   share?: () => void
@@ -221,14 +225,8 @@ export function Community({
       : current
   const info = data?.profile
   const person = data?.people.find((p) => p.id === profile)
-  const following = new Set(data?.people.filter((p) => p.following).map((p) => p.id))
   const announcements =
-    info?.created ??
-    challenges.filter((c) =>
-      author
-        ? c.author.id === author
-        : (c.author.id === space || following.has(c.author.id)) && canStart(c, today),
-    )
+    info?.created ?? (author ? challenges.filter((c) => c.author.id === author) : invitations)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const sequence = useRef(0)
@@ -249,7 +247,7 @@ export function Community({
     try {
       const path = 'community?space=' + space + (profile ? '&author=' + encodeURIComponent(profile) : '')
       const state = await call<CommunityState>(path, action, token)
-      if (action?.type === 'withdraw') refreshPlan()
+      if (action?.type === 'withdraw' || action?.type === 'follow') refreshPlan()
       if (sequence.current !== id) return
       setSnapshot(state)
       setError('')
@@ -356,9 +354,10 @@ export function Community({
         <>
           {announcements.length > 0 && (
             <ChallengeAnnouncements
-              key={'created-' + profile}
+              key={'created-' + (profile ?? section)}
               entries={announcements}
-              title={info ? 'Созданные челленджи' : undefined}
+              title={info ? 'Созданные челленджи' : section === 'mine' ? 'Мои челленджи' : undefined}
+              browse={!info && section === 'feed' ? browseInvitations : undefined}
               show={profile === space ? undefined : showChallenge}
             />
           )}

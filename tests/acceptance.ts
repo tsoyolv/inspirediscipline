@@ -553,6 +553,8 @@ async function checkPublicChallenges([writer, reader]: Page[], returning: boolea
     await search.fill(people[0].name.toUpperCase())
     await card(reader).waitFor()
     await search.fill('воздухе')
+    await tap(reader, 'Из подписок')
+    await tap(reader, 'Можно вступить')
     await card(reader).waitFor()
     await snap(reader, 'search')
     await tap(reader, 'Условия и участники')
@@ -564,6 +566,9 @@ async function checkPublicChallenges([writer, reader]: Page[], returning: boolea
     await reader.getByRole('dialog').getByText(publicRules).waitFor()
     await tap(reader, 'Закрыть')
     assert.equal(await search.inputValue(), 'воздухе')
+    for (const filter of ['Из подписок', 'Можно вступить']) {
+      assert.equal(await button(reader, filter).getAttribute('aria-pressed'), 'true')
+    }
     await tap(reader, 'Сообщество')
     await reader
       .getByRole('region', { name: 'Приглашения в челленджи' })
