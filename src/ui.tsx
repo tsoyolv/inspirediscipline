@@ -307,7 +307,7 @@ export function visibleRow(before: Item[], after: Item[]) {
   return stable[Math.floor(stable.length / 2)]
 }
 
-function keepInView(row: HTMLElement, align: 'start' | 'end' | 'nearest' = 'start') {
+export function keepInView(row: HTMLElement, align: 'start' | 'end' | 'nearest' = 'start') {
   const bounds = row.getBoundingClientRect()
   const style = getComputedStyle(document.documentElement)
   const top = parseFloat(style.scrollPaddingTop)
@@ -317,7 +317,10 @@ function keepInView(row: HTMLElement, align: 'start' | 'end' | 'nearest' = 'star
   const reserved = notice
     ? notice.getBoundingClientRect().height + parseFloat(getComputedStyle(notice).bottom)
     : parseFloat(style.scrollPaddingBottom)
-  const bottom = window.innerHeight - reserved - 8
+  // WebKit can resolve the root's rem-based scroll padding at the default
+  // font size even when the bottom navigation has grown with the text.
+  const navTop = document.querySelector('.shell > aside')?.getBoundingClientRect().top
+  const bottom = Math.min(window.innerHeight - reserved, navTop || window.innerHeight) - 8
   if (bounds.top >= top && bounds.bottom <= bottom) return
   const spare = bottom - top - bounds.height
   // The return card stays in place. Move just enough to uncover its action.

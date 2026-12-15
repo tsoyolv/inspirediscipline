@@ -51,6 +51,7 @@ import {
   focusMarkControl,
   formatDay,
   formatPlanDate,
+  keepInView,
   rememberPlace,
   rememberListFocus,
   restorePlace,
@@ -73,6 +74,14 @@ import {
 import '@fontsource-variable/manrope'
 import './style.css'
 import { Phone, PhoneLogin } from './Phone.js'
+import {
+  confirmed,
+  priorRequest,
+  rememberMarks,
+  sameItemDay,
+  type FailedMark,
+  type Mark,
+} from './markRetries.js'
 
 const pages = {
   day: 'Сегодня',
@@ -89,7 +98,6 @@ const navIcons = {
   community: UsersRound,
 }
 type Page = keyof typeof pages
-type Mark = Extract<Action, { type: 'mark' }>
 type Notice = { message: string; marks?: Mark[]; highlight?: Highlight }
 type Modal =
   | { type: 'profile' | 'phone' }
@@ -140,13 +148,6 @@ function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
     case 'detail':
       return item?.challenge ? 'Челлендж' : item?.kind === 'habit' ? 'Привычка' : 'Задача'
   }
-}
-
-function confirmed(current: State, mark: Mark) {
-  const item = current.items.find((i) => i.id === mark.id)
-  if (!item) return false
-  const entry = entryOn(item, mark.date)
-  return mark.done ? !!entry && entry.stage === mark.stage : !entry
 }
 
 function markDates(marks: Mark[], today: string) {
@@ -205,7 +206,9 @@ function App({
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
-  const [error, setError] = useState<Failure>()
+  const [failure, setError] = useState<Failure>()
+  // Survive navigation within this tab, but never persist private marks on the device.
+  const [failedMarks, setFailedMarks] = useState<FailedMark[]>([])
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<Notice>()
   const [pending, setPending] = useState<Mark[]>([])
@@ -221,6 +224,17 @@ function App({
   const pendingRefresh = useRef(false)
   const lastDay = useRef(date)
   const sequence = useRef(0)
+  const visibleFailures = failedMarks.filter(
+    ({ space, write: { action } }) =>
+      space === state?.space &&
+      (modal
+        ? modal.type === 'detail' && modal.id === action.id && modal.date === action.date
+        : page === 'day'),
+  )
+  const error: Failure | undefined =
+    visibleFailures.length && (!failure || failure.refresh)
+      ? { message: visibleFailures[0].message, retry: visibleFailures.map((m) => m.write) }
+      : failure
   const retry = error?.retry
   const lastFailed = retry?.at(-1)?.action
   const failedMark = lastFailed?.type === 'mark' ? lastFailed : undefined
@@ -310,6 +324,9 @@ function App({
     lastDay.current = current.today
     setDate((d) => (d === old || switching ? current.today : d))
     setState(current)
+    setFailedMarks((old) =>
+      old.filter((m) => m.space !== current.space || !confirmed(current, m.write.action)),
+    )
     // Another tab can undo a mark while its confirmation is still on screen.
     setToast((notice) => (notice?.marks?.some((mark) => !confirmed(current, mark)) ? undefined : notice))
   }
@@ -355,7 +372,7 @@ function App({
             return !current.items.some(
               (i) => i.id === action.id && i.publishedResult && i.log.length === action.count,
             )
-          return action.type !== 'mark' || !confirmed(current, action)
+          return true
         })
         return retry.length ? { ...prev, retry } : undefined
       })
@@ -394,6 +411,22 @@ function App({
     if (toast?.highlight) return reveal(toast.highlight)
   }, [toast])
   useLayoutEffect(() => {
+    if (!failedMark || modal) return
+    const notice = retryButton.current?.closest<HTMLElement>('.alert')
+    if (!notice) return
+    // On short screens the header and retry can be taller than the viewport.
+    // Allow scrolling back to the profile and feed even with enlarged text.
+    const revealRetry = () => keepInView(notice, 'nearest')
+    revealRetry()
+    const observer = new ResizeObserver(revealRetry)
+    observer.observe(notice)
+    window.addEventListener('resize', revealRetry)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', revealRetry)
+    }
+  }, [failedMark, modal])
+  useLayoutEffect(() => {
     if (busy) return
     const mark = retryFocus.current
     retryFocus.current = undefined
@@ -407,7 +440,7 @@ function App({
     // Keep an unrelated control focused if the user moved on during the request.
     const active = document.activeElement
     if (active !== control && active !== document.body && active !== dialog) return
-    const target = failedMark ? retryButton.current : control
+    const target = failedMark && sameItemDay(failedMark, mark) ? retryButton.current : control
     if (target && target !== active) focusMarkControl(target)
   }, [busy, failedMark, date])
   useEffect(() => {
@@ -444,16 +477,12 @@ function App({
     return () => clearTimeout(timer)
   }, [toast])
   function act(action: Action, id = requestId()) {
+    if (action.type === 'mark') id = priorRequest(failedMarks, space.current, action) ?? id
     const write = { action, id }
     if (!updating.current) return submit([write])
     // Keep distinct taps in order. A second tap on the same pending day is not an undo.
     if (action.type !== 'mark' || queue.current[0]?.action.type !== 'mark') return
-    if (
-      queue.current.some(
-        ({ action: other }) =>
-          other.type === 'mark' && other.id === action.id && other.date === action.date,
-      )
-    )
+    if (queue.current.some(({ action: other }) => other.type === 'mark' && sameItemDay(other, action)))
       return
     updateQueue([...queue.current, write])
   }
@@ -471,6 +500,13 @@ function App({
       while (queue.current.length) {
         const write = queue.current[0]
         const a = write.action
+        // Consume only the attempt being sent. A rejection must not discard
+        // the retries that were still waiting behind it.
+        const owner = space.current
+        if (a.type === 'mark' && failedMarks.length)
+          setFailedMarks((old) =>
+            old.filter((m) => m.space !== owner || !sameItemDay(m.write.action, a)),
+          )
         const { markDelta, replayed, createdId, ...next } = await request(space.current, {
           token,
           write,
@@ -527,6 +563,11 @@ function App({
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
       const remaining = queue.current
       let message = (e as Error).message
+      if (e instanceof ConnectionError && remaining[0]?.action.type === 'mark') {
+        const owner = space.current
+        setFailedMarks((old) => rememberMarks(old, owner, remaining, message))
+        return
+      }
       if (remaining.length > 1 && !(e instanceof ConnectionError))
         message += ' Проверьте остальные отметки.'
       setError({
@@ -705,7 +746,10 @@ function App({
     // Keyboard activation removes the focused button until the request finishes.
     if (keyboard) retryFocus.current = failedMark
     if (resend) submit(resend)
-    else setError(undefined)
+    else {
+      if (failedMark) setFailedMarks((old) => old.filter((m) => !visibleFailures.includes(m)))
+      setError(undefined)
+    }
   }
   const uncertainPost = modal?.type === 'share' && lastFailed?.type === 'shareAchievement'
   const uncertainThanks = modal?.type === 'thanks' && lastFailed?.type === 'setThanks'
@@ -730,6 +774,7 @@ function App({
       {retry && (
         <button
           className="retry"
+          disabled={busy}
           aria-describedby="save-error"
           ref={retryButton}
           onClick={(event) => handleAlert(event.detail === 0, retry)}
@@ -741,6 +786,7 @@ function App({
         <button
           type="button"
           className="dismiss"
+          disabled={busy}
           aria-label="Скрыть ошибку"
           onClick={(event) => handleAlert(event.detail === 0)}
         >

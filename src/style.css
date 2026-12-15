@@ -1258,6 +1258,11 @@ main > .alert {
   position: sticky;
   top: 8px;
 }
+main > .alert:has(.retry-action) {
+  position: sticky;
+  inset-inline: auto;
+  margin-bottom: 12px;
+}
 .alert:has(.retry) {
   container: retry / inline-size;
   display: grid;
@@ -1285,6 +1290,7 @@ main > .alert {
   }
   /* At high zoom keep the buttons visible even if the message needs scrolling. */
   main > .alert:has(.retry-action) {
+    position: static;
     max-height: calc(100dvh - var(--safe-top) - var(--nav) - 16px);
   }
   main > .alert > span:has(.retry-action) {

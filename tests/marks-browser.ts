@@ -21,11 +21,14 @@ async function focused(button: Locator) {
   assert.ok(visible, 'Expected visible focus on ' + button)
 }
 
-async function checkAlert(p: Page) {
+export async function checkAlert(p: Page) {
   const alert = p.getByRole('alert').filter({ hasText: 'Нет ответа от Mac' })
   await alert.waitFor()
-  // Check before tapping. Playwright would try to scroll a clipped control into view.
-  const bounds = await alert.evaluate((el) => {
+  const bounds = await alert.evaluate(async (el) => {
+    // Measure after ResizeObserver handles changed insets, before Playwright scrolls on tap.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    )
     const r = el.getBoundingClientRect()
     const nav = document.querySelector('nav')!.getBoundingClientRect()
     const top =
