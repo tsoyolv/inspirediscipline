@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
   publicName,
@@ -7,12 +8,25 @@ import {
   type Member,
   type Post,
   type PublicProfile,
+  type SupportRequest,
 } from '../shared/community.js'
-import type { Account, Space } from '../shared/model.js'
+import { istanbulDate, type Account, type Space } from '../shared/model.js'
 import type { Database, Query } from './db.js'
 import { Invalid } from './service.js'
 
 const schema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('askSupport'),
+    target: z.string().min(1).max(64),
+    day: z.iso.date(),
+  }),
+  z.strictObject({
+    type: z.literal('replySupport'),
+    id: z.uuid(),
+    day: z.iso.date(),
+    reply: z.enum(['here', 'believe', 'hug']).nullable(),
+  }),
+  z.strictObject({ type: z.literal('closeSupport'), id: z.uuid(), day: z.iso.date() }),
   z.strictObject({
     type: z.literal('follow'),
     target: z.string().min(1).max(64),
@@ -26,10 +40,43 @@ const schema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('withdraw'), post: z.uuid() }),
 ])
 
-async function change(q: Query, me: Account, input: unknown) {
+async function change(q: Query, me: Account, input: unknown, today: string) {
   const parsed = schema.safeParse(input)
   if (!parsed.success) throw new Invalid('Проверьте выбранное действие.')
   const action = parsed.data
+  if ('day' in action && action.day !== today) throw new Invalid('День сменился. Обновите ленту.')
+  if (action.type === 'askSupport') {
+    const pair = await q(
+      `SELECT follower FROM yd_follows
+      WHERE (follower=$1 AND followed=$2) OR (follower=$2 AND followed=$1)
+      FOR KEY SHARE`,
+      [me, action.target],
+    )
+    if (pair.length !== 2) throw new Invalid('Попросить поддержки можно только у друга.')
+    await q('DELETE FROM yd_support WHERE day < $1', [today])
+    // Retry an interrupted submission without replacing an answer or redirecting it.
+    const sent = await q(
+      `INSERT INTO yd_support (id,asker,friend,day) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (asker) DO UPDATE SET friend=EXCLUDED.friend
+      WHERE yd_support.friend=EXCLUDED.friend AND yd_support.day=EXCLUDED.day
+      RETURNING id`,
+      [randomUUID(), me, action.target, today],
+    )
+    if (!sent.length) throw new Invalid('У вас уже есть просьба о поддержке. Обновите ленту.')
+    return
+  }
+  if (action.type === 'replySupport') {
+    const updated = await q(
+      'UPDATE yd_support SET reply=$1 WHERE id=$2 AND friend=$3 AND day=$4 RETURNING id',
+      [action.reply, action.id, me, today],
+    )
+    if (!updated.length) throw new Invalid('Просьба о поддержке недоступна. Обновите ленту.')
+    return
+  }
+  if (action.type === 'closeSupport') {
+    await q('DELETE FROM yd_support WHERE id=$1 AND asker=$2 AND day=$3', [action.id, me, today])
+    return
+  }
   if (action.type === 'follow') {
     const { target, following } = action
     if (target === me) throw new Invalid('Выберите другого участника.')
@@ -104,11 +151,12 @@ export function community(
   access: 'personal' | ((q: Query) => Promise<Space>),
   input?: unknown,
   author: string | null = null,
+  today = istanbulDate(),
 ): Promise<CommunityState> {
   return db.transaction(async (q) => {
     const me = typeof access === 'function' ? await access(q) : access
     if (me === 'demo') throw new Invalid('Откройте личный план для доступа к сообществу.')
-    if (input !== undefined) await change(q, me, input)
+    if (input !== undefined) await change(q, me, input, today)
 
     const profile = author !== null ? await publicProfile(q, author) : undefined
     const people = await q<Member>(
@@ -147,6 +195,14 @@ export function community(
        GROUP BY p.id ORDER BY p.seq DESC`,
       [me, author],
     )
-    return { people, posts, ...(profile && { profile }) }
+    if (profile) return { people, posts, profile }
+    // A public profile never gets private messages, including its owner's preview.
+    const requests = await q<SupportRequest>(
+      `SELECT id,asker=$1 AS sent,reply,
+      CASE WHEN asker=$1 THEN friend ELSE asker END AS peer FROM yd_support
+      WHERE day=$2 AND (asker=$1 OR friend=$1) ORDER BY sent DESC, id`,
+      [me, today],
+    )
+    return { people, posts, support: { day: today, requests } }
   })
 }

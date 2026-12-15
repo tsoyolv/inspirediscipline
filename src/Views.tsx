@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Eye,
+  HeartHandshake,
   LogOut,
   PencilLine,
   Send,
@@ -279,7 +280,11 @@ function pointLabel(total: number) {
   return form === 'one' ? 'очко' : form === 'few' ? 'очка' : 'очков'
 }
 
-export function Stats({ state, ...actions }: { state: State } & ProgressActions) {
+export function Stats({
+  state,
+  support,
+  ...actions
+}: { state: State; support: () => void } & ProgressActions) {
   const { total, count, level, xp, scores } = summary(state.items)
   const colors = ['#1b9476', '#8c7bd1', '#e9a23c', '#d97a96']
   let start = 0
@@ -329,6 +334,12 @@ export function Stats({ state, ...actions }: { state: State } & ProgressActions)
             Лучшая текущая серия<b>{result.current} дн.</b>
           </span>
         </div>
+        {state.space !== 'demo' && (
+          <button className="secondary" onClick={support}>
+            <HeartHandshake size={18} />
+            Поддержка друзей
+          </button>
+        )}
       </section>
       <Milestones result={result} today={state.today} open={actions.open} />
       <section className="card stack">

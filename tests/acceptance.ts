@@ -275,6 +275,61 @@ async function checkConnections(phones: Page[], owners: string[], returning: boo
   }
 }
 
+async function checkSupport([writer, reader]: Page[], owners: string[]) {
+  const support = (p: Page) => p.getByRole('region', { name: 'Поддержка друзей' })
+  const own = support(writer).getByRole('article', { name: 'Моя просьба' })
+  const incoming = support(reader).getByRole('article', { name: 'Просьба друга' })
+  const refresh = async (p: Page) => {
+    const updated = p.waitForResponse(
+      (r) => r.url().includes('/api/community?') && r.request().method() === 'GET',
+    )
+    await tap(p, 'Обновить сообщество')
+    return (await (await updated).json()).support.requests
+  }
+  await tap(writer, 'Прогресс')
+  await tap(writer, 'Поддержка друзей')
+  await tap(reader, 'Лента')
+  await tap(writer, 'Попросить поддержки')
+  assert.ok(await button(writer, 'Отправить другу').isDisabled())
+  const choose = writer.getByLabel('Кого попросить')
+  await choose.selectOption(owners[1])
+  await writer.getByText('Получатель · ' + people[1].name + ' · ' + owners[1].slice(-8)).waitFor()
+  await writer.screenshot({ path: 'test-results/acceptance-support-preview.png' })
+  await tap(writer, 'Отмена')
+  assert.deepEqual(await refresh(reader), [])
+  await tap(writer, 'Попросить поддержки')
+  await choose.selectOption(owners[1])
+  await tap(writer, 'Отправить другу')
+  await own.waitFor()
+  const [message] = await refresh(reader)
+  assert.deepEqual(message, { id: message.id, peer: owners[0], sent: false, reply: null })
+  await incoming.getByText(people[0].name).waitFor()
+  assert.ok(!(await incoming.innerText()).includes(people[0].habit))
+  const reply = async (label: string, pressed = true) => {
+    await incoming.getByRole('button', { name: label }).tap()
+    await incoming.getByRole('button', { name: label, pressed }).waitFor()
+  }
+  await reply('Я рядом')
+  await reply('Обнимаю')
+  await reply('Обнимаю', false)
+  assert.equal((await refresh(writer))[0].reply, null)
+  await reply('Верю в тебя')
+  assert.equal((await refresh(writer))[0].reply, 'believe')
+  await own.getByText('Ответ друга · Верю в тебя').waitFor()
+  for (const p of [writer, reader]) {
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await p.screenshot({ path: 'test-results/acceptance-support-' + p.viewportSize()!.width + '.png' })
+  }
+  await tap(reader, 'Мои записи')
+  assert.equal(await support(reader).count(), 0)
+  await tap(reader, 'Лента')
+  await incoming.waitFor()
+  await tap(writer, 'Убрать просьбу')
+  await own.waitFor({ state: 'hidden' })
+  assert.deepEqual(await refresh(reader), [])
+  await incoming.waitFor({ state: 'hidden' })
+}
+
 async function checkSharing([writer, reader]: Page[], returning: boolean) {
   const { habit, name, task, challenge } = people[0]
   const post = (p: Page) => p.getByRole('article', { name: habit, exact: true })
@@ -692,6 +747,7 @@ try {
     }
     assert.notEqual(owners[0], owners[1])
     await checkConnections(pair, owners, pair !== phones)
+    if (pair === phones) await checkSupport(pair, owners)
     await checkSharing(pair, pair !== phones)
     await checkPublicChallenges(pair, pair !== phones)
     const [signedOut, active] = pair

@@ -761,6 +761,7 @@ function App({
         {page === 'stats' && (
           <Stats
             state={state}
+            support={() => navigate('community')}
             open={(item, date) => setModal({ type: 'detail', id: item.id, date })}
             plan={(day) => {
               navigate('day')

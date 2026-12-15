@@ -38,8 +38,25 @@ export interface Post extends Achievement {
   starts: number | null
 }
 export type Idea = Pick<Post, 'id' | 'title' | 'icon'>
-export type CommunityState = { people: Member[]; posts: Post[]; profile?: PublicProfile }
+export const encouragement = { here: 'Я рядом', believe: 'Верю в тебя', hug: 'Обнимаю' } as const
+export type Encouragement = keyof typeof encouragement
+export interface SupportRequest {
+  id: string
+  peer: Account
+  sent: boolean
+  reply: Encouragement | null
+}
+export type PrivateSupport = { day: string; requests: SupportRequest[] }
+export type CommunityState = {
+  people: Member[]
+  posts: Post[]
+  profile?: PublicProfile
+  support?: PrivateSupport
+}
 export type CommunityAction =
+  | { type: 'askSupport'; target: Account; day: string }
+  | { type: 'replySupport'; id: string; day: string; reply: Encouragement | null }
+  | { type: 'closeSupport'; id: string; day: string }
   | { type: 'follow'; target: Account; following: boolean }
   | { type: 'react'; post: string; reaction: Reaction | null }
   | { type: 'withdraw'; post: string }

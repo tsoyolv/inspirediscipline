@@ -7,6 +7,7 @@ import { shortId, watchForeground } from './session.js'
 import { Avatar, Tabs } from './ui.js'
 import { Feed, type Ideas } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
+import { Support } from './Support.js'
 import './community.css'
 
 const groups = {
@@ -268,7 +269,7 @@ export function Community({
       writing.current = false
       watcher.stop()
     }
-  }, [space, token, profile])
+  }, [space, token, profile, today])
   // A local edit (e.g. withdrawing a challenge from a participant's page)
   // updates the plan immediately. Re-read the public projection as well.
   useEffect(() => {
@@ -319,6 +320,16 @@ export function Community({
         </button>
       )}
       {info && <MemberCard info={info} person={person} busy={busy} change={update} />}
+      {!profile && section === 'feed' && data?.support?.day === today && (
+        <Support
+          key={today}
+          people={data.people}
+          support={data.support}
+          busy={busy}
+          change={update}
+          findFriends={() => select('people')}
+        />
+      )}
       {snapshot && section === 'people' && (
         <div hidden={!!profile || !data}>
           <People people={snapshot.people} busy={busy} change={update} open={open} />

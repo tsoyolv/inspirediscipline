@@ -1,0 +1,84 @@
+.private-support,
+.support-ask,
+.support-message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.support-message,
+.support-ask:has(.support-heading) {
+  padding: 16px;
+  background: white;
+  border: 1px solid #d5e6dd;
+  border-radius: 21px;
+}
+.support-ask .text-button {
+  min-height: 44px;
+  border-radius: 15px;
+}
+.support-ask > .text-button {
+  background: #e2f3eb;
+  color: #0c674f;
+}
+.support-heading {
+  flex-wrap: wrap;
+}
+.support-heading .grow {
+  flex-basis: 10rem;
+}
+.support-heading .text-button {
+  margin-left: auto;
+}
+.support-ask label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-weight: 720;
+}
+.support-ask select {
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid var(--control);
+  font-size: max(16px, 1rem);
+}
+.support-preview,
+.support-response {
+  background: var(--subtle);
+  border-radius: 14px;
+  padding: 13px;
+}
+.support-preview strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.support-response {
+  color: #115c47;
+  background: var(--mint);
+}
+.support-choices,
+.support-message .split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.support-message .text-button {
+  min-height: 44px;
+}
+.support-choices button {
+  flex: 1 1 auto;
+  padding: 6px 9px;
+  min-height: 44px;
+  border-radius: 14px;
+  font-size: 0.8125rem;
+  background: var(--mint);
+  color: #115c47;
+}
+.support-choices [aria-pressed='true'] {
+  color: white;
+  background: var(--primary);
+}

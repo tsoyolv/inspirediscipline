@@ -193,6 +193,15 @@ export async function initialize(db: Database, today: string) {
       PRIMARY KEY (follower,followed), CHECK (follower <> followed)
     )`)
     await q('CREATE INDEX IF NOT EXISTS yd_followers ON yd_follows (followed, follower)')
+    // Both directions of friendship are required. Ending either subscription
+    // removes the private request and its response, even if they reconnect.
+    await q(`CREATE TABLE IF NOT EXISTS yd_support (
+      id uuid PRIMARY KEY, asker text NOT NULL UNIQUE, friend text NOT NULL, day date NOT NULL,
+      reply text CHECK (reply IN ('here','believe','hug')),
+      FOREIGN KEY (asker,friend) REFERENCES yd_follows (follower,followed) ON DELETE CASCADE,
+      FOREIGN KEY (friend,asker) REFERENCES yd_follows (follower,followed) ON DELETE CASCADE
+    )`)
+    await q('CREATE INDEX IF NOT EXISTS yd_support_incoming ON yd_support (friend, day)')
     // The item reference is private. A post is an immutable snapshot, not a live join to a plan.
     await q(`CREATE TABLE IF NOT EXISTS yd_posts (
       id uuid PRIMARY KEY, author text NOT NULL REFERENCES yd_members,

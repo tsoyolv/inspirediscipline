@@ -112,6 +112,33 @@ export async function checkMembers(browser: Browser, snap: (p: Page, name: strin
         assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
         await snap(p, 'avatar-options-large-' + width)
         await tap('Закрыть')
+        await tap('Лента')
+        await tap('Попросить поддержки')
+        const choose = p.getByLabel('Кого попросить')
+        await choose.selectOption(member.owner)
+        const support = p.getByRole('region', { name: 'Поддержка друзей' })
+        await support.getByText('Получатель · ' + name + ' · ' + shortId).waitFor()
+        await choose.scrollIntoViewIfNeeded()
+        await snap(p, 'support-large-' + width)
+        assert.ok(await support.evaluate((el) => el.scrollWidth <= el.clientWidth))
+        // Lose just the response after the Mac has stored the private request.
+        await p.route('**/api/community?*', async (route) => {
+          if (route.request().method() !== 'POST') return route.continue()
+          await route.fetch()
+          await route.abort()
+        })
+        await tap('Отправить другу')
+        await p
+          .getByRole('alert')
+          .getByText(/Нет связи/)
+          .waitFor()
+        await p.unroute('**/api/community?*')
+        await tap('Обновить')
+        const sent = support.getByRole('article', { name: 'Моя просьба' })
+        await sent.getByText('Ваша просьба · ' + shortId).waitFor()
+        assert.equal(await sent.count(), 1)
+        await tap('Убрать просьбу')
+        await sent.waitFor({ state: 'hidden' })
       } finally {
         await p.close()
       }
