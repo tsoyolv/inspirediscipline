@@ -122,6 +122,14 @@ export function Details({
         </small>
       )}
       <div className="facts">
+        {item.inspiration?.author && (
+          <span>
+            Автор примера
+            <b className="idea-credit">
+              <bdi>{item.inspiration.author.name}</bdi>
+            </b>
+          </span>
+        )}
         {item.rules?.end && (
           <span>
             {periodEnded(item, today) ? 'Период закончился' : 'Последний день'}
@@ -262,7 +270,12 @@ export function Details({
         </p>
       )}
       {item.inspiration && (
-        <StartSharing shared={item.inspiration.shareStart} busy={busy} change={sharing} />
+        <StartSharing
+          shared={item.inspiration.shareStart}
+          started={item.log.length > 0}
+          busy={busy}
+          change={sharing}
+        />
       )}
       {item.gratitude && <ThankAuthor result={item.gratitude} busy={busy} review={thank} />}
       {state.space !== 'demo' && canShareResult(item) && (

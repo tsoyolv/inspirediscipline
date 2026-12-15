@@ -362,6 +362,13 @@
 .sheet form.idea-editor {
   gap: 11px;
 }
+.idea-credit {
+  overflow-wrap: anywhere;
+}
+.idea-credit bdi {
+  color: var(--text);
+  font-weight: 720;
+}
 .idea-options {
   min-height: 44px;
   font-size: 0.875rem;

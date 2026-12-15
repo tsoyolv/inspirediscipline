@@ -326,7 +326,11 @@ test('Хочу так же. Только согласие и реальная о
     const copy = created.items[0]
     assert.equal(copy.id, created.createdId)
     assert.notEqual(copy.id, id)
-    assert.deepEqual(copy.inspiration, { ...source, version: 1 })
+    assert.deepEqual(copy.inspiration, {
+      ...source,
+      version: 1,
+      author: { id: author.owner, name: 'Лена' },
+    })
     assert.deepEqual(copy.log, [])
     assert.equal(copy.challenge, null)
     assert.equal(copy.title, plan.title)
@@ -365,6 +369,8 @@ test('Хочу так же. Только согласие и реальная о
     await execute(db, today, b, { ...toggle, shareStart: false, version: 2 })
     await assert.rejects(execute(db, today, b, toggle), EditConflict)
     await check(1)
+    await execute(db, today, a, { type: 'rename', previous: 'Лена', name: 'Елена' })
+    assert.equal((await execute(db, today, b)).items[0].inspiration?.author.name, 'Елена')
     await community(db, a, { type: 'withdraw', post: post.id })
     const after = await execute(db, today, b, create, key)
     assert.equal(after.replayed, true)

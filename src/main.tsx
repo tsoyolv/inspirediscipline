@@ -463,8 +463,20 @@ function App({
           const change = points ? ' · ' + (points > 0 ? '+' : '') + points + ' ⚡' : ''
           notify('План обновлён' + change, marks)
         } else if (replayed) notify('Уже сохранено')
-        else if (a.done) notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', marks)
-        else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', marks)
+        else {
+          // A consenting reader counts once while the copy has at least one mark.
+          const item = next.items.find((i) => i.id === a.id)
+          if (markDelta && item?.inspiration?.shareStart && item.log.length === (a.done ? 1 : 0)) {
+            notify(
+              a.done
+                ? 'Старт учтён у автора · +' + markDelta + ' ⚡'
+                : 'Отметка снята. Старт больше не учитывается',
+              marks,
+            )
+          } else if (a.done)
+            notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', marks)
+          else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', marks)
+        }
       }
     } catch (e) {
       if (e instanceof PhoneAccessError && expired) return expired()
@@ -513,8 +525,9 @@ function App({
       return
     }
     if (a.type === 'setStartSharing') {
-      const start = next.items.find((i) => i.id === a.id)?.inspiration
-      notify(start?.shareStart ? 'Настройка старта сохранена' : 'Старт скрыт')
+      const copy = next.items.find((i) => i.id === a.id)
+      if (!copy?.inspiration?.shareStart) notify('Старт не учитывается')
+      else notify(copy.log.length ? 'Старт учтён у автора' : 'Старт будет учтён после первой отметки')
     }
     if (a.type === 'setThanks') {
       const sent = next.items.find((i) => i.id === a.id)?.gratitude?.sent

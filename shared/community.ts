@@ -40,7 +40,7 @@ export interface Post extends Achievement {
   /** Private author-only total. The sender does not appear on the post. */
   thanks?: number
 }
-export type Idea = Pick<Post, 'id' | 'title' | 'icon'>
+export type Idea = Pick<Post, 'id' | 'title' | 'icon'> & { authorName: string }
 export const encouragement = { here: 'Я рядом', believe: 'Верю в тебя', hug: 'Обнимаю' } as const
 export type Encouragement = keyof typeof encouragement
 export interface SupportRequest {

@@ -434,6 +434,7 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
   assert.equal(await button(writer, 'Хочу так же').count(), 0)
   await tap(reader, 'Хочу так же')
   assert.equal(await reader.getByLabel('Название').inputValue(), habit)
+  await reader.getByRole('dialog').getByText(name, { exact: true }).waitFor()
   const consent = reader.getByRole('checkbox', { name: 'Учесть мой старт у автора' })
   assert.ok(!(await consent.isChecked()))
   const save = button(reader, 'Создать привычку')
@@ -456,6 +457,14 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     await tap(reader, 'Создать привычку')
     const mark = (checked: boolean) => reader.getByRole('checkbox', { name: copiedHabit, checked })
     await mark(false).waitFor()
+    assert.equal((await refresh(writer))[0].starts, null)
+    await mark(false).tap()
+    await mark(true).waitFor()
+    await reader.getByRole('status').filter({ hasText: 'Старт учтён у автора' }).waitFor()
+    assert.equal((await refresh(writer))[0].starts, 1)
+    await mark(true).tap()
+    await mark(false).waitFor()
+    await reader.getByRole('status').filter({ hasText: 'Старт больше не учитывается' }).waitFor()
     assert.equal((await refresh(writer))[0].starts, null)
     await mark(false).tap()
     await mark(true).waitFor()
@@ -489,6 +498,8 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     assert.equal((await refresh(reader))[0].starts, null)
     await tap(reader, 'Открыть мою привычку')
     await reader.getByRole('dialog').getByText(copiedHabit, { exact: true }).waitFor()
+    await reader.getByRole('dialog').getByText(name, { exact: true }).waitFor()
+    await reader.getByText(/Старт учтён. Автор видит только/).waitFor()
     assert.equal(await button(reader, 'Поблагодарить автора').count(), 0)
     assert.ok(await consent.isChecked())
     await consent.tap()
@@ -855,7 +866,11 @@ async function checkWalkthrough(
   const card = mac.getByRole('article', { name: challenge, exact: true })
   const snapshot = async (p: Page, step: string) => {
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    await p.screenshot({ path: 'test-results/walkthrough-' + step + '.png', scale: 'css' })
+    await p.screenshot({
+      path: 'test-results/walkthrough-' + step + '.png',
+      scale: 'css',
+      animations: 'disabled',
+    })
   }
   for (const p of [mac, phone]) {
     p.setDefaultTimeout(7500)
@@ -888,6 +903,7 @@ async function checkWalkthrough(
     await button(phone, 'Хочу так же').scrollIntoViewIfNeeded()
     await snapshot(phone, 'example')
     await tap(phone, 'Хочу так же')
+    await phone.getByRole('dialog').getByText('Организатор', { exact: true }).waitFor()
     assert.equal(await phone.getByLabel('Название').inputValue(), habit)
     await phone.getByLabel('Название').fill(copy)
     await phone.getByRole('button', { name: /Сфера и сложность/ }).tap()
@@ -900,6 +916,8 @@ async function checkWalkthrough(
     await tap(phone, 'Создать привычку')
     await phone.getByRole('checkbox', { name: copy, checked: false }).tap()
     await phone.getByRole('checkbox', { name: copy, checked: true }).waitFor()
+    await phone.getByRole('status').filter({ hasText: 'Старт учтён у автора' }).waitFor()
+    await snapshot(phone, 'start-shared')
     await click('Сообщество')
     await click('Мои записи')
     await click('Обновить сообщество')

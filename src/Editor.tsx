@@ -209,7 +209,11 @@ export function Editor(props: EditorProps) {
           )
       }}
     >
-      {idea && <p>Настройте личную привычку под себя.</p>}
+      {idea && (
+        <p className="idea-credit">
+          Автор примера · <bdi>{idea.authorName}</bdi>
+        </p>
+      )}
       {!challenge && !item && !idea && kindTabs}
       <div>
         <label htmlFor="title">Название</label>

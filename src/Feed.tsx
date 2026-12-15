@@ -21,10 +21,12 @@ export interface Ideas {
 
 export function StartSharing({
   shared,
+  started = false,
   busy,
   change,
 }: {
   shared: boolean
+  started?: boolean
   busy: boolean
   change: (next: boolean) => void
 }) {
@@ -41,8 +43,14 @@ export function StartSharing({
       <span>
         Учесть мой старт у автора
         <small id="start-sharing-hint">
-          После первой отметки автор увидит только общее число начавших. В небольшом кругу можно
-          догадаться, кто это.
+          {shared
+            ? started
+              ? 'Старт учтён. Автор видит только общее число начавших.'
+              : 'После первой отметки автор увидит только общее число начавших.'
+            : started
+              ? 'Старт не учтён. Если включить, автор увидит только число начавших.'
+              : 'Если включить, ваш старт войдёт в общий счётчик без имени.'}{' '}
+          В небольшом кругу можно догадаться, кто начал.
         </small>
       </span>
     </label>
@@ -345,7 +353,9 @@ export function Feed({
               <button
                 className="secondary"
                 disabled={busy}
-                onClick={() => ideas.open({ id: post.id, title: post.title, icon: post.icon })}
+                onClick={() =>
+                  ideas.open({ id: post.id, title: post.title, icon: post.icon, authorName })
+                }
               >
                 <Sprout size={18} />
                 {ideas.has(post.id) ? 'Открыть мою привычку' : 'Хочу так же'}

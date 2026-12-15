@@ -133,7 +133,8 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     CASE WHEN c.audience IN ('public','withdrawn') THEN
       json_build_object('description',c.description,'closed',c.audience='withdrawn') END AS "sharedChallenge",
     CASE WHEN ins.post IS NOT NULL THEN
-      json_build_object('post',ins.post,'shareStart',ins.share_start,'version',ins.start_version) END AS inspiration,
+      json_build_object('post',ins.post,'shareStart',ins.share_start,'version',ins.start_version,
+        'author',json_build_object('id',creator.id,'name',creator.name)) END AS inspiration,
     CASE WHEN ins.thanked OR (ins.post IS NOT NULL AND NOT i.archived AND
       (SELECT max(e.day) - min(e.day) FROM yd_entries e
         WHERE e.item=i.id AND e.day BETWEEN ins.adopted_on AND $2) >= 7)
@@ -160,12 +161,13 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   const index = new Map(items.map((item) => [item.id, item]))
   for (const item of items) {
     if (!item.publishedResult) delete item.publishedResult
-    if (!item.inspiration) delete item.inspiration
-    if (!item.gratitude) delete item.gratitude
-    else {
-      const { author } = item.gratitude
+    for (const link of [item.inspiration, item.gratitude]) {
+      if (!link) continue
+      const { author } = link
       author.name = publicName(author.id, author.name)
     }
+    if (!item.inspiration) delete item.inspiration
+    if (!item.gratitude) delete item.gratitude
     if (!item.sharedChallenge) delete item.sharedChallenge
     if (!item.rules) delete item.rules
     item.log = []

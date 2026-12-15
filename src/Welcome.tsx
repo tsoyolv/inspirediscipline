@@ -103,7 +103,12 @@ export function WelcomeCommunity({
           <button
             className="secondary"
             onClick={() =>
-              actions.openIdea({ id: example.id, title: example.title, icon: example.icon })
+              actions.openIdea({
+                id: example.id,
+                title: example.title,
+                icon: example.icon,
+                authorName: example.author.name,
+              })
             }
           >
             <Sprout size={18} /> Хочу так же

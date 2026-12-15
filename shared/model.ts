@@ -74,7 +74,7 @@ export interface Item extends Plan {
   challenge: string | null
   target: number
   archived: boolean
-  inspiration?: Inspiration & { version: number }
+  inspiration?: Inspiration & { version: number; author: Profile }
   /** Private preview, available after a week of practice or for revocation. */
   gratitude?: Gratitude
   /** Private flag for the exact total covered by an existing publication. */

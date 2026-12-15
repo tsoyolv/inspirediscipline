@@ -87,7 +87,11 @@ test('Спасибо не требует согласия на старт. То�
     await execute(db, day(), 'personal', send, key)
     await reader.act(send)
     assert.equal((await item()).gratitude?.sent, true)
-    assert.deepEqual((await item()).inspiration, { ...copy.source, version: 1 })
+    assert.deepEqual((await item()).inspiration, {
+      ...copy.source,
+      version: 1,
+      author: { id: author.id, name: 'Анна' },
+    })
     assert.deepEqual((await author.social()).posts, [{ ...before, thanks: 1 }])
     assert.deepEqual((await author.social(undefined, author.id)).posts, [before])
     assert.deepEqual((await other.social(undefined, author.id)).posts, [before])
