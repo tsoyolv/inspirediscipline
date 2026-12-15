@@ -42,6 +42,7 @@ import {
   formatDay,
   formatPlanDate,
   Icon,
+  pointLabel,
   Points,
   repeatLabel,
   SaveButton,
@@ -328,11 +329,6 @@ export function Details({
       )}
     </div>
   )
-}
-
-function pointLabel(total: number) {
-  const form = new Intl.PluralRules('ru').select(total)
-  return form === 'one' ? 'очко' : form === 'few' ? 'очка' : 'очков'
 }
 
 export function Stats({ state, ...actions }: { state: State } & ProgressActions) {

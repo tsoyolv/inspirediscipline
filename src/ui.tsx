@@ -98,6 +98,10 @@ export function days(count: number) {
   const form = plurals.select(count)
   return count + (form === 'one' ? ' день' : form === 'few' ? ' дня' : ' дней')
 }
+export function pointLabel(total: number) {
+  const form = plurals.select(total)
+  return form === 'one' ? 'очко' : form === 'few' ? 'очка' : 'очков'
+}
 export function completionText(count: number) {
   const form = plurals.select(count)
   return count + (form === 'one' ? ' выполнение' : form === 'few' ? ' выполнения' : ' выполнений')
@@ -303,7 +307,7 @@ export function visibleRow(before: Item[], after: Item[]) {
   return stable[Math.floor(stable.length / 2)]
 }
 
-function keepInView(row: HTMLElement, alignTall: 'start' | 'end' = 'start') {
+function keepInView(row: HTMLElement, align: 'start' | 'end' | 'nearest' = 'start') {
   const bounds = row.getBoundingClientRect()
   const style = getComputedStyle(document.documentElement)
   const top = parseFloat(style.scrollPaddingTop)
@@ -315,9 +319,14 @@ function keepInView(row: HTMLElement, alignTall: 'start' | 'end' = 'start') {
     : parseFloat(style.scrollPaddingBottom)
   const bottom = window.innerHeight - reserved - 8
   if (bounds.top >= top && bounds.bottom <= bottom) return
-  // Center inside the space above the notice. For taller cards keep the controls in view.
   const spare = bottom - top - bounds.height
-  const offset = spare >= 0 ? spare / 2 : alignTall === 'end' ? spare : 0
+  // The return card stays in place. Move just enough to uncover its action.
+  if (align === 'nearest' && spare >= 0) {
+    window.scrollBy(0, bounds.top < top ? bounds.top - top : bounds.bottom - bottom)
+    return
+  }
+  // Center moved rows above the notice. On taller cards keep the controls in view.
+  const offset = spare >= 0 ? spare / 2 : align === 'start' ? 0 : spare
   window.scrollBy(0, bounds.top - top - offset)
 }
 
@@ -395,14 +404,18 @@ export function rememberListFocus(id: string, action: 'archive' | 'mark') {
   }
 }
 
-export type Highlight = { kind: 'item' | 'challenge' | 'result'; id: string; focus?: boolean }
+export type Highlight = {
+  kind: 'item' | 'challenge' | 'result' | 'practice'
+  id: string
+  focus?: boolean
+}
 
 export function reveal({ kind, id, focus }: Highlight) {
   const row = document.getElementById(kind + '-' + id)
   if (!row) return
   // Lay out the replacement card before focusing it. WebKit can otherwise
   // ignore focus immediately after a touch closes the native dialog.
-  keepInView(row, kind !== 'item' && focus ? 'end' : 'start')
+  keepInView(row, kind === 'practice' ? 'nearest' : kind !== 'item' && focus ? 'end' : 'start')
   if (focus) {
     const control = row instanceof HTMLButtonElement ? row : row.querySelector('button')
     control?.focus({ preventScroll: true })

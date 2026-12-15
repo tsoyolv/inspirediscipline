@@ -9,9 +9,9 @@ import {
   Trophy,
   Undo2,
 } from 'lucide-react'
-import { minDate, shift, type Item } from '../shared/model.js'
+import { goalProgress, minDate, shift, summary, type Item } from '../shared/model.js'
 import type { practiceSummary } from '../shared/progress.js'
-import { days, formatPlanDate, Icon } from './ui.js'
+import { days, formatPlanDate, Icon, pointLabel } from './ui.js'
 import './practice.css'
 
 type Summary = ReturnType<typeof practiceSummary>
@@ -26,6 +26,21 @@ export interface ProgressActions {
 const forms = new Intl.PluralRules('ru')
 function times(n: number) {
   return n + (forms.select(n) === 'few' ? ' раза' : ' раз')
+}
+
+function ChallengeReturn({ item, today }: { item: Item; today: string }) {
+  const progress = goalProgress(item, today, today)
+  const { count, total } = summary([item])
+  const complete = progress >= item.target
+  return (
+    <p id="practice-result" className="practice-result">
+      В истории {days(count)} и {total} {pointLabel(total)}
+      <b>
+        {complete && <Flag size={15} aria-hidden="true" />}
+        {complete ? 'Цель достигнута' : 'Шаги к цели'} · {progress} из {item.target}
+      </b>
+    </p>
+  )
 }
 
 export function Practice({
@@ -85,7 +100,7 @@ export function Practice({
         Зелёные даты — дни с отметками в привычках или челленджах. Нажмите на дату, чтобы открыть план.
       </small>
       {candidate ? (
-        <div className="practice-next">
+        <div className="practice-next" id={'practice-' + candidate.id}>
           <div className="split">
             <Icon name={candidate.icon} />
             <div className="grow">
@@ -93,12 +108,17 @@ export function Practice({
               <strong>{candidate.title}</strong>
             </div>
           </div>
-          <p>
-            {result.returned ? 'Вы снова сделали шаг. ' : 'Сегодня достаточно одного шага. '}В истории
-            уже {days(candidate.log.length)}.
-          </p>
+          {candidate.challenge ? (
+            <ChallengeReturn item={candidate} today={today} />
+          ) : (
+            <p>
+              {result.returned ? 'Вы снова сделали шаг. ' : 'Сегодня достаточно одного шага. '}В истории
+              уже {days(candidate.log.length)}.
+            </p>
+          )}
           <button
             className={result.returned ? 'secondary' : 'primary'}
+            aria-describedby={candidate.challenge ? 'practice-result' : undefined}
             onClick={() => open(candidate, today)}
           >
             {result.returned ? 'Посмотреть результат' : 'Продолжить сегодня'}

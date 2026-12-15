@@ -6,6 +6,7 @@ import { community } from '../server/community.js'
 import { authorize, issue, login } from '../server/access.js'
 import {
   daily,
+  goalProgress,
   habitSeries,
   maxDate,
   minDate,
@@ -81,6 +82,28 @@ test('Первое выполнение, плановые выходные, се
   assert.equal(archived.current, 0)
   assert.equal(archived.record?.count, 3)
   assert.equal(archived.days.size, 4)
+})
+
+test('Возвращение в последний день сохраняет опыт при обоих правилах пропуска', () => {
+  const end = day(3)
+  for (const onMiss of ['keep', 'stepBack'] as const) {
+    const challenge = { challenge: 'book', target: 3, rules: { onMiss, end } }
+    const paused = sample([0, 1], challenge)
+    assert.equal(practiceSummary([paused], end).resume, paused)
+    const item = sample([0, 1, 3], challenge)
+    const now = practiceSummary([item], end)
+    assert.equal(now.returned, item)
+    assert.equal(now.days.size, 3)
+    assert.deepEqual([...now.returns], [end])
+    assert.equal(goalProgress(item, end, end), onMiss === 'keep' ? 3 : 2)
+    assert.equal(now.challenges, onMiss === 'keep' ? 1 : 0)
+    assert.equal(summary([item]).total, 9)
+    const later = practiceSummary([item], day(4))
+    assert.equal(later.returned, undefined)
+    assert.equal(later.resume, undefined)
+    assert.deepEqual(later.returns, now.returns)
+    assert.equal(later.challenges, now.challenges)
+  }
 })
 
 test('Среди активных дел предлагается недавнее. Завершённые и прошлые челленджи сохраняют рекорд', () => {

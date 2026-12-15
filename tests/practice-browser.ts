@@ -2,10 +2,86 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
 import type { Browser, Page } from 'playwright-core'
-import { connect, initialize } from '../server/db.js'
+import { connect, initialize, type Database } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { execute } from '../server/service.js'
 import { practiceSummary } from '../shared/progress.js'
+import { day, participant, plan } from './discipline-fixture.js'
+
+async function checkChallengeReturn(
+  db: Database,
+  p: Page,
+  onMiss: 'stepBack' | 'keep',
+  snap: (p: Page, name: string) => Promise<void>,
+) {
+  const author = await participant(db, 'Олег')
+  const reader = await participant(db)
+  const title = 'Читать перед сном'
+  const spec = {
+    plan: { ...plan, title, time: '21:00', date: day(-3) },
+    description: 'Прочитайте хотя бы одну страницу перед сном.',
+    target: 3,
+    rules: { onMiss, end: day(1) },
+  }
+  const challenge = (await author.act({ type: 'draft', spec }, -3)).createdId!
+  await author.act({ type: 'publishPublic', id: challenge, version: 1 }, -3)
+  const joined = await reader.act({ type: 'joinPublic', challenge }, -3)
+  const id = joined.items.find((i) => i.challenge === challenge)!.id
+  await reader.mark(id, -3)
+  await reader.mark(id, -2)
+  const publicView = async () => ({
+    catalog: (await author.act()).publicChallenges,
+    profile: await author.social(undefined, reader.id),
+    feed: await author.social(),
+  })
+  const before = await publicView()
+  const button = (name: string) => p.getByRole('button', { name, exact: true })
+  const card = p.getByRole('region', { name: 'Дни практики' })
+  const complete = onMiss === 'keep'
+  const previous = 'Шаги к цели · ' + (complete ? 2 : 1) + ' из 3'
+  const result = complete ? 'Цель достигнута · 3 из 3' : 'Шаги к цели · 2 из 3'
+  await p.reload()
+  await button('Прогресс').tap()
+  await card.getByText('4 дня практики').waitFor()
+  await card.getByText(/В истории 2 дня и 18 очков/).waitFor()
+  await card.getByText(previous).waitFor()
+  await snap(p, 'practice-' + onMiss + '-before')
+  await button('Продолжить сегодня').tap()
+  const dialog = p.getByRole('dialog')
+  await dialog.getByText(title).waitFor()
+  await dialog.getByText(complete ? '2 из 3' : '1 из 3').waitFor()
+  await button('Выполнить').tap()
+  await card.getByText(result).waitFor()
+  await card.getByText('С возвращением!').waitFor()
+  await card.getByText(/В истории 3 дня и 27 очков/).waitFor()
+  const action = button('Посмотреть результат')
+  assert.ok(
+    await action.evaluate((el) => {
+      const notice = document.querySelector('.toast')
+      return (
+        el === document.activeElement &&
+        notice &&
+        el.getBoundingClientRect().bottom <= notice.getBoundingClientRect().top
+      )
+    }),
+  )
+  const milestones = p.getByRole('region', { name: 'Личные достижения' })
+  await milestones.getByText('Снова в деле').waitFor()
+  assert.equal(await milestones.getByText('Завершено челленджей · 1').count(), complete ? 1 : 0)
+  assert.deepEqual(await publicView(), before)
+  await p.reload()
+  await button('Прогресс').tap()
+  await card.getByText('5 дней практики').waitFor()
+  await card.getByText(result).waitFor()
+  await snap(p, 'practice-' + onMiss + '-returned')
+  await action.tap()
+  await button('Снять отметку').tap()
+  await card.getByText(previous).waitFor()
+  await card.getByText(/В истории 2 дня и 18 очков/).waitFor()
+  assert.equal(await milestones.getByText('Снова в деле').count(), 0)
+  assert.equal(await milestones.getByText('На финише').count(), 0)
+  assert.deepEqual(await publicView(), before)
+}
 
 export async function checkPractice(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   for (const width of [375, 430]) {
@@ -129,6 +205,10 @@ export async function checkPractice(browser: Browser, snap: (p: Page, name: stri
       const state = await execute(db, today, 'personal')
       assert.equal(practiceSummary(state.items, today).returns.size, 0)
       assert.equal(state.items[0].log.length, 3)
+      // The earlier habit overlaps a challenge day. Its points and days must
+      // count toward the overall total, not the individual challenge result.
+      today = day()
+      await checkChallengeReturn(db, p, width === 375 ? 'stepBack' : 'keep', snap)
       assert.deepEqual(errors, [])
     } finally {
       await p.close()
@@ -137,6 +217,6 @@ export async function checkPractice(browser: Browser, snap: (p: Page, name: stri
     }
   }
   console.log(
-    'OK: private days, first habit, return after a gap, preserved record, history correction, undo and 200% text',
+    'OK: private days, first habit, both challenge return rules, author privacy, preserved record, correction, undo and 200% text',
   )
 }

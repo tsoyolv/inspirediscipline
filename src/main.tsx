@@ -194,11 +194,14 @@ function App({
   const failedMark = lastFailed?.type === 'mark' ? lastFailed : undefined
 
   function notify(message: string, marks?: Mark[]) {
-    // Completing a challenge replaces its button in a different section.
-    const highlight: Highlight | undefined =
-      page === 'challenges' && modal?.type === 'detail'
-        ? { kind: 'result', id: modal.id, focus: true }
-        : undefined
+    let highlight: Highlight | undefined
+    if (modal?.type === 'detail') {
+      // Completing a challenge replaces its button in a different section.
+      if (page === 'challenges') highlight = { kind: 'result', id: modal.id, focus: true }
+      // Keep the new result and its action above the confirmation on small screens.
+      if (page === 'stats' && marks && modal.date === state?.today)
+        highlight = { kind: 'practice', id: modal.id, focus: true }
+    }
     setToast({ message, marks, highlight })
   }
   function updateQueue(writes: Write[]) {

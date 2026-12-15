@@ -81,6 +81,14 @@
   font-weight: 580;
   font-size: 0.875rem;
 }
+.practice-result b {
+  display: block;
+  color: #145844;
+}
+.practice-result svg {
+  vertical-align: -0.15em;
+  margin-right: 5px;
+}
 .level-hint,
 .record-link small:last-child {
   margin-top: 6px;
