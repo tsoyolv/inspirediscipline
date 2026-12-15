@@ -9,7 +9,7 @@ import { day, participant, plan } from './discipline-fixture.js'
 
 export async function checkWelcome(browser: Browser, snap: (p: Page, name: string) => Promise<void>) {
   const origin = 'http://discipline.localhost'
-  for (const width of [375, 430, 320, 1280]) {
+  for (const width of [375, 390, 430, 320, 1280]) {
     const db = await connect('memory://')
     await initialize(db, day())
     const server = createApp(db, { phone: { address: '127.0.0.1' } }, () => day(), 'test-results/web')
@@ -76,23 +76,53 @@ export async function checkWelcome(browser: Browser, snap: (p: Page, name: strin
       await p.goto(ticket.links[0]).catch(() => {
         throw new Error('Не удалось открыть тестовое приглашение')
       })
-      await start.getByText('Владелец Mac · Вы уже друзья').waitFor()
+      const inviter = button('Профиль · ' + author)
+      await inviter.getByText('Кто вас пригласил').waitFor()
+      await inviter.getByText('Владелец Mac · Вы уже друзья').waitFor()
       assert.equal(new URL(p.url()).hash, '')
       assert.equal(await button('Демо').count(), 0)
       assert.ok(!(await p.locator('main').innerText()).includes(privateTitle))
       assert.equal(await p.getByRole('checkbox').count(), 0)
-      await start.getByText(/Всем видны ваше имя, аватар и номер профиля/).waitFor()
+      const privacy = start.getByText(/Всем видны ваше имя, аватар и номер профиля/)
+      await privacy.waitFor()
+      await p.evaluate(() => document.fonts.ready)
       const checkActions = async () => {
         const bottom = await p.locator('nav').evaluate((el) => el.getBoundingClientRect().top)
-        for (const label of ['Добавить привычку', 'Открыть ленту']) {
-          assert.ok(
-            await button(label).evaluate((b, y) => b.getBoundingClientRect().bottom <= y, bottom),
-            label + ' ' + width,
-          )
+        for (const element of [
+          button('Добавить привычку'),
+          button('Добавить задачу'),
+          button('Открыть ленту'),
+          inviter,
+          privacy,
+        ]) {
+          const box = await element.boundingBox()
+          assert.ok(box && box.y >= 0 && box.y + box.height <= bottom, element + ' ' + width)
         }
       }
       if (width < 900) await checkActions()
       await shot('first')
+      if (width === 390) {
+        const week = p.getByRole('region', { name: 'Неделя' })
+        assert.equal(await week.count(), 0)
+        const picker = p.getByLabel('Выбрать дату')
+        await picker.fill(day(1))
+        await week.waitFor()
+        await picker.fill(day())
+        await start.waitFor()
+        await tap('Добавить задачу')
+        assert.equal(await p.getByLabel('Срок').inputValue(), day())
+        const title = 'Личная встреча в парке'
+        await p.getByLabel('Название').fill(title)
+        await tap('Создать задачу')
+        await p.getByRole('checkbox', { name: title, checked: false }).tap()
+        await p.getByRole('checkbox', { name: title, checked: true }).waitFor()
+        await week.waitFor()
+        await button('Задачи').waitFor()
+        assert.equal(await start.count(), 0)
+        assert.ok(!JSON.stringify(await host.social(undefined, ticket.profile.id)).includes(title))
+        assert.deepEqual(errors, [])
+        continue
+      }
       if (width === 375) {
         await p.evaluate(() => {
           document.documentElement.style.setProperty('--safe-top', '47px')

@@ -860,6 +860,7 @@ function App({
             progress={() => navigate('stats')}
             share={selected ? offerResults(date) : undefined}
             welcomeActions={{
+              add: (kind) => setModal({ type: 'editor', kind, fromEmpty: true }),
               feed: () => navigate('community'),
               explore,
               visit: visitProfile,

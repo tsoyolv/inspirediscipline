@@ -1,15 +1,33 @@
-import { ChevronRight, LockKeyhole, Sprout, Trophy, UsersRound } from 'lucide-react'
+import { ChevronRight, LockKeyhole, Plus, Sprout, Trophy, UsersRound } from 'lucide-react'
 import type { Idea } from '../shared/community.js'
-import type { Account, PublicChallenge, Welcome } from '../shared/model.js'
+import type { Account, Plan, PublicChallenge, Welcome } from '../shared/model.js'
 import { Avatar, completionText, Icon } from './ui.js'
 import './welcome.css'
 
 export type WelcomeActions = {
+  add: (kind: Plan['kind']) => void
   feed: () => void
   explore: () => void
   visit: (id: Account, source: HTMLButtonElement) => void
   openIdea: (idea: Idea) => void
   showChallenge: (id: string, source: HTMLButtonElement) => void
+}
+
+export function WelcomePlan({ add }: Pick<WelcomeActions, 'add'>) {
+  return (
+    <div className="welcome-plan">
+      <h2>Пока нет дел</h2>
+      <p>Привычки и задачи видите только вы.</p>
+      <div className="welcome-actions">
+        <button className="primary" aria-label="Добавить привычку" onClick={() => add('habit')}>
+          <Plus size={18} /> Привычка
+        </button>
+        <button className="secondary" aria-label="Добавить задачу" onClick={() => add('task')}>
+          <Plus size={18} /> Задача
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export function WelcomeHeader({ name }: { name: string }) {
@@ -54,11 +72,15 @@ export function WelcomeCommunity({
           id={'inviter-' + inviter.id}
           onClick={(event) => actions.visit(inviter.id, event.currentTarget)}
           aria-label={'Профиль · ' + inviter.name}
+          aria-describedby="welcome-inviter welcome-friendship"
         >
           <Avatar name={inviter.name} avatar={inviter.avatar} />
           <span className="grow">
-            <strong>{inviter.name}</strong>
-            <small>Владелец Mac · Вы уже друзья</small>
+            <small id="welcome-inviter">Кто вас пригласил</small>
+            <strong>
+              <bdi>{inviter.name}</bdi>
+            </strong>
+            <small id="welcome-friendship">Владелец Mac · Вы уже друзья</small>
           </span>
           <ChevronRight size={18} />
         </button>

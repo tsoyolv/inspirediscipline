@@ -1,5 +1,6 @@
 .dashboard.welcome {
   gap: 12px;
+  grid-template-areas: 'hero' 'plan' 'active';
 }
 .welcome .welcome-header {
   min-height: clamp(100px, 28vw, 150px);
@@ -19,14 +20,23 @@
   font-size: 1.45rem;
   line-height: 1.18;
 }
-.welcome .plan .empty {
-  padding: 10px 0 15px;
-  gap: 4px;
-  align-items: stretch;
-  text-align: left;
+.welcome-plan {
+  padding: 15px 0;
 }
-.welcome .plan .primary {
-  margin-top: 8px;
+.welcome-plan h2 {
+  font-size: 1.0625rem;
+  margin-bottom: 4px;
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.welcome-actions button {
+  padding: 6px 8px;
+  flex: 1 1 auto;
+  gap: 5px;
 }
 .welcome .plan p,
 .welcome-community p {
@@ -104,15 +114,11 @@
   .welcome .welcome-header {
     min-height: 84px;
   }
-  .welcome .plan .split {
-    padding-top: 9px;
+  .welcome-plan {
+    padding-block: 12px;
   }
-  .welcome .plan .empty {
-    padding-block: 5px 12px;
-    gap: 3px;
-  }
-  .welcome .plan .primary {
-    margin-top: 5px;
+  .welcome-actions {
+    margin-top: 8px;
   }
 }
 @media (min-width: 1100px) {
@@ -122,12 +128,18 @@
   .welcome-header h2 {
     font-size: 2rem;
   }
-  .welcome .plan .empty {
+  .welcome-plan {
     padding-block: 36px;
-    align-items: center;
     text-align: center;
+  }
+  .welcome-actions {
+    max-width: 380px;
+    margin-inline: auto;
   }
   .dashboard.welcome {
     gap: 21px;
+    grid-template-areas: 'hero active' 'plan active' '. active';
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
   }
 }
