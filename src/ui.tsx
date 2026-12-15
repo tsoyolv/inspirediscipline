@@ -333,6 +333,48 @@ export function keepInView(row: HTMLElement, align: 'start' | 'end' | 'nearest' 
   window.scrollBy(0, bounds.top - top - offset)
 }
 
+// A response can be lost after the write succeeded. Check the current feed
+// without replaying the action, next to the control that initiated it.
+export function VerifyChange({
+  message,
+  refresh,
+  buttonId,
+  busy,
+}: {
+  message: string
+  refresh: (button: HTMLButtonElement) => Promise<boolean>
+  buttonId?: string
+  busy?: boolean
+}) {
+  const alert = useRef<HTMLDivElement>(null)
+  const description = useId()
+  const [checking, setChecking] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useLayoutEffect(() => {
+    if (alert.current) keepInView(alert.current, 'nearest')
+  }, [failed])
+  return (
+    <div role="alert" className="alert" ref={alert}>
+      <span id={description}>
+        {failed ? 'Проверить пока не удалось. Проверьте Wi-Fi и обновите ленту.' : message}
+      </span>
+      <button
+        className="retry"
+        id={buttonId}
+        aria-describedby={description}
+        disabled={checking || busy}
+        onClick={async (event) => {
+          setChecking(true)
+          setFailed(!(await refresh(event.currentTarget)))
+          setChecking(false)
+        }}
+      >
+        {checking ? 'Проверяем…' : 'Обновить'}
+      </button>
+    </div>
+  )
+}
+
 export function focusMarkControl(control: HTMLButtonElement) {
   control.focus({ preventScroll: true })
   const dialog = control.closest('dialog')

@@ -1,11 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
 import { msToMidnight, type Account, type AvatarName, type PublicChallenge } from '../shared/model.js'
-import type { CommunityAction, CommunityState, Member, PublicProfile } from '../shared/community.js'
+import {
+  reactions,
+  type CommunityAction,
+  type CommunityState,
+  type Member,
+  type PublicProfile,
+} from '../shared/community.js'
 import { call, OfflineError, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
-import { Avatar, Tabs } from './ui.js'
-import { Feed, type Ideas } from './Feed.js'
+import { Avatar, Tabs, rememberPlace, restorePlace, type BrowsePlace } from './ui.js'
+import { Feed, type Ideas, type ReactionFailure } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
 import { Support, supportError, type SupportFailure } from './Support.js'
 import './community.css'
@@ -239,6 +245,11 @@ export function Community({
       : undefined
   const [error, setError] = useState<{ message: string; refresh: boolean }>()
   const [unchecked, setUnchecked] = useState<SupportFailure>()
+  const [unverified, setUnverified] = useState<Record<string, ReactionFailure>>({})
+  const reactionPlace = useRef<BrowsePlace>(undefined)
+  const inlineCheck =
+    (unchecked && support) ||
+    ((profile || section !== 'people') && data?.posts.some((post) => unverified[post.id]))
   const [busy, setBusy] = useState(false)
   const sequence = useRef(0)
   const writing = useRef(false)
@@ -246,6 +257,19 @@ export function Community({
   useLayoutEffect(() => {
     if (data) ready?.()
   }, [data, ready])
+
+  useLayoutEffect(() => {
+    restorePlace(reactionPlace.current)
+    reactionPlace.current = undefined
+  }, [snapshot])
+
+  async function checkReaction(button: HTMLButtonElement) {
+    const place = rememberPlace(button)
+    reactionPlace.current = place
+    const updated = await update()
+    if (!updated && reactionPlace.current === place) reactionPlace.current = undefined
+    return updated === true
+  }
 
   // The phone may be offline or asleep when the server day changes. Drop the
   // private part of this snapshot even if neither refresh can reach the Mac.
@@ -289,11 +313,25 @@ export function Community({
       if (state.support && state.support.day !== today) refreshPlan()
       setSnapshot({ ...state, supportUntil })
       setUnchecked(undefined)
+      setUnverified({})
       setError(undefined)
       return true
     } catch (e) {
       if (sequence.current !== id) return
       if (e instanceof PhoneAccessError && expired) return expired()
+      if (action?.type === 'react') {
+        const key = action.reaction ?? data?.posts.find((p) => p.id === action.post)?.mine
+        if (key) {
+          const check = action.reaction ? 'сохранилась ли' : 'снята ли'
+          const message =
+            e instanceof OfflineError
+              ? 'Нет связи с Mac. Проверьте, ' + check + ' реакция «' + reactions[key][1] + '».'
+              : (e as Error).message
+          setUnverified((prev) => ({ ...prev, [action.post]: { key, message } }))
+          setError(undefined)
+          return
+        }
+      }
       if (action && 'day' in action) {
         setUnchecked({
           action,
@@ -357,7 +395,7 @@ export function Community({
           <RefreshCw size={17} />
         </button>
       </div>
-      {error && !(error.refresh && unchecked && support) && (
+      {error && !(error.refresh && inlineCheck) && (
         <div role="alert" className="alert">
           <span>{error.message}</span>
           <button className="retry" disabled={busy} onClick={() => update()}>
@@ -431,6 +469,8 @@ export function Community({
             <Feed
               key={profile ?? section}
               data={data}
+              unverified={unverified}
+              checkReaction={checkReaction}
               ideas={ideas}
               busy={busy}
               change={update}

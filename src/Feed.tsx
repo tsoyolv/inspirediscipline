@@ -10,8 +10,9 @@ import {
   type CommunityState,
   type Idea,
   type Post,
+  type Reaction,
 } from '../shared/community.js'
-import { Avatar, completionText, formatPlanDate, Icon } from './ui.js'
+import { Avatar, completionText, formatPlanDate, Icon, VerifyChange } from './ui.js'
 import { ReceivedThanks } from './Gratitude.js'
 
 export interface Ideas {
@@ -168,18 +169,25 @@ export function SharePreview({
   )
 }
 
-function Support({
+export type ReactionFailure = { key: Reaction; message: string }
+type CheckReaction = (button: HTMLButtonElement) => Promise<boolean>
+
+function PostActions({
   post,
   own,
   preview,
   busy,
   change,
+  failure,
+  checkReaction,
 }: {
   post: Post
   own: boolean
   preview: boolean
   busy: boolean
   change: (action: CommunityAction) => void
+  failure?: ReactionFailure
+  checkReaction: CheckReaction
 }) {
   const [confirming, confirm] = useState(false)
   if (own) {
@@ -224,6 +232,16 @@ function Support({
       </div>
     )
   }
+  const id = (key: Reaction) => 'reaction-' + post.id + '-' + key
+  if (failure)
+    return (
+      <VerifyChange
+        message={failure.message}
+        buttonId={id(failure.key)}
+        refresh={checkReaction}
+        busy={busy}
+      />
+    )
   return (
     <div className="reactions" role="group" aria-label="Поддержать автора">
       {reactionKeys.map((key) => {
@@ -232,8 +250,10 @@ function Support({
         return (
           <button
             key={key}
+            id={id(key)}
             disabled={busy}
             aria-label={label}
+            aria-description={'Всего таких реакций — ' + post.totals[key]}
             aria-pressed={selected}
             title={label}
             onClick={() => change({ type: 'react', post: post.id, reaction: selected ? null : key })}
@@ -249,6 +269,8 @@ function Support({
 
 export function Feed({
   data,
+  unverified,
+  checkReaction,
   space,
   name,
   avatar,
@@ -263,6 +285,8 @@ export function Feed({
   ideas,
 }: {
   data: CommunityState
+  unverified: Record<string, ReactionFailure>
+  checkReaction: CheckReaction
   space: Account
   name: string
   avatar?: AvatarName
@@ -348,7 +372,15 @@ export function Feed({
             <Result value={post} />
             {own && !preview && post.starts !== null && <Starts count={post.starts} />}
             {own && !preview && post.thanks && <ReceivedThanks count={post.thanks} />}
-            <Support post={post} own={own} preview={preview} busy={busy} change={change} />
+            <PostActions
+              post={post}
+              own={own}
+              preview={preview}
+              busy={busy}
+              change={change}
+              failure={unverified[post.id]}
+              checkReaction={checkReaction}
+            />
             {!own && (
               <button
                 className="secondary"

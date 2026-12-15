@@ -7,7 +7,7 @@ import {
   type Member,
   type PrivateSupport,
 } from '../shared/community.js'
-import { Avatar, keepInView } from './ui.js'
+import { Avatar, keepInView, VerifyChange } from './ui.js'
 import { shortId } from './session.js'
 import './support.css'
 
@@ -27,31 +27,6 @@ export function supportError(action: SupportAction) {
           ? 'дошёл ли ответ'
           : 'удалён ли ответ'
   return 'Нет связи с Mac. Обновите ленту, чтобы проверить, ' + check + '.'
-}
-
-function Verify({ message, refresh }: { message: string; refresh: () => Promise<boolean> }) {
-  const alert = useRef<HTMLDivElement>(null)
-  const [checking, setChecking] = useState(false)
-  const [failed, setFailed] = useState(false)
-  useLayoutEffect(() => {
-    if (alert.current) keepInView(alert.current, 'nearest')
-  }, [])
-  return (
-    <div role="alert" className="alert" ref={alert}>
-      <span>{failed ? 'Проверить пока не удалось. Проверьте Wi-Fi и обновите ленту.' : message}</span>
-      <button
-        className="retry"
-        disabled={checking}
-        onClick={async () => {
-          setChecking(true)
-          setFailed(!(await refresh()))
-          setChecking(false)
-        }}
-      >
-        {checking ? 'Проверяем…' : 'Обновить'}
-      </button>
-    </div>
-  )
 }
 
 type Options = {
@@ -129,7 +104,7 @@ function Ask({ people, support, busy, change, findFriends, unchecked, refresh }:
               Просьба и ответ видны до полуночи по Стамбулу.
             </small>
             {pending && unchecked ? (
-              <Verify message={unchecked.message} refresh={refresh} />
+              <VerifyChange message={unchecked.message} refresh={refresh} />
             ) : (
               <button
                 className="primary"
@@ -201,7 +176,7 @@ export function Support(options: Options) {
             </div>
             <p>«{requestText}»</p>
             {unchecked && 'id' in unchecked.action && unchecked.action.id === id ? (
-              <Verify message={unchecked.message} refresh={refresh} />
+              <VerifyChange message={unchecked.message} refresh={refresh} />
             ) : sent ? (
               <>
                 {reply && (

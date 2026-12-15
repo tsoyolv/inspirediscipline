@@ -329,6 +329,9 @@
 .reactions {
   gap: 7px;
 }
+.reactions[role='group'] {
+  container: reactions / inline-size;
+}
 .reactions button,
 .reactions span {
   gap: 6px;
@@ -336,12 +339,18 @@
 }
 .reactions button {
   flex: 1;
+  flex-wrap: wrap;
   justify-content: center;
   min-width: 46px;
   min-height: 44px;
-  padding: 4px 8px;
+  padding: 4px 5px;
   border-radius: 15px;
   border: 1px solid var(--line);
+}
+@container reactions (width < 16rem) {
+  .reactions button {
+    flex-basis: calc(50% - 4px);
+  }
 }
 .reactions button[aria-pressed='true'] {
   background: var(--mint);
