@@ -15,6 +15,7 @@ import { checkDiscovery } from './discovery-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkMembers } from './member-browser.js'
+import { checkSupport } from './support-browser.js'
 import { checkPractice } from './practice-browser.js'
 import { checkDiscipline } from './discipline-browser.js'
 import { checkSignOut } from './signout-browser.js'
@@ -65,6 +66,7 @@ try {
   await checkDiscipline(browser, snap)
   await checkPractice(browser, snap)
   await checkMembers(browser, snap)
+  await checkSupport(browser, snap)
   await checkRules(browser, snap)
   for (const width of [390, 320, 375, 430, 768, 1024, 1440]) {
     const mobile = width < 900

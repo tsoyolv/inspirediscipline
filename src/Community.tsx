@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
-import type { Account, AvatarName, PublicChallenge } from '../shared/model.js'
+import { msToMidnight, type Account, type AvatarName, type PublicChallenge } from '../shared/model.js'
 import type { CommunityAction, CommunityState, Member, PublicProfile } from '../shared/community.js'
-import { call, PhoneAccessError } from './api.js'
+import { call, OfflineError, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
 import { Avatar, Tabs } from './ui.js'
 import { Feed, type Ideas } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
-import { Support } from './Support.js'
+import { Support, supportError, type SupportFailure } from './Support.js'
 import './community.css'
 
 const groups = {
@@ -179,6 +179,7 @@ function People({
 }
 
 const sections = { feed: 'Лента', people: 'Люди', mine: 'Мои записи' }
+type Snapshot = CommunityState & { supportUntil: number }
 export function Community({
   ready,
   returningTo,
@@ -222,7 +223,7 @@ export function Community({
 }) {
   const [section, select] = useState<keyof typeof sections>('feed')
   const author = profile ?? (section === 'mine' ? space : undefined)
-  const [snapshot, setSnapshot] = useState<CommunityState>()
+  const [snapshot, setSnapshot] = useState<Snapshot>()
   const current = snapshot?.profile?.id === profile ? snapshot : undefined
   const data =
     current && !profile && section === 'mine'
@@ -232,7 +233,12 @@ export function Community({
   const person = data?.people.find((p) => p.id === profile)
   const announcements =
     info?.created ?? (author ? challenges.filter((c) => c.author.id === author) : invitations)
-  const [error, setError] = useState('')
+  const support =
+    !profile && section === 'feed' && data?.support?.day === today && data.supportUntil > Date.now()
+      ? data.support
+      : undefined
+  const [error, setError] = useState<{ message: string; refresh: boolean }>()
+  const [unchecked, setUnchecked] = useState<SupportFailure>()
   const [busy, setBusy] = useState(false)
   const sequence = useRef(0)
   const writing = useRef(false)
@@ -240,6 +246,26 @@ export function Community({
   useLayoutEffect(() => {
     if (data) ready?.()
   }, [data, ready])
+
+  // The phone may be offline or asleep when the server day changes. Drop the
+  // private part of this snapshot even if neither refresh can reach the Mac.
+  useEffect(() => {
+    if (!snapshot?.support) return
+    const clear = () => {
+      setSnapshot((s) => (s === snapshot ? { ...s, support: undefined } : s))
+    }
+    const wake = () => {
+      if (Date.now() >= snapshot.supportUntil) clear()
+    }
+    const timer = window.setTimeout(clear, Math.max(0, snapshot.supportUntil - Date.now()))
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('pageshow', wake)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('pageshow', wake)
+    }
+  }, [snapshot])
 
   function open(id?: Account, source?: HTMLButtonElement) {
     if (busy) return
@@ -255,15 +281,28 @@ export function Community({
     }
     try {
       const path = 'community?space=' + space + (profile ? '&author=' + encodeURIComponent(profile) : '')
+      const start = new Date()
+      const supportUntil = start.getTime() + msToMidnight(start)
       const state = await call<CommunityState>(path, action, token)
       if (action?.type === 'withdraw' || action?.type === 'follow') refreshPlan()
       if (sequence.current !== id) return
-      setSnapshot(state)
-      setError('')
+      if (state.support && state.support.day !== today) refreshPlan()
+      setSnapshot({ ...state, supportUntil })
+      setUnchecked(undefined)
+      setError(undefined)
+      return true
     } catch (e) {
       if (sequence.current !== id) return
       if (e instanceof PhoneAccessError && expired) return expired()
-      setError((e as Error).message)
+      if (action && 'day' in action) {
+        setUnchecked({
+          action,
+          message: e instanceof OfflineError ? supportError(action) : (e as Error).message,
+        })
+        setError(undefined)
+        return
+      }
+      setError({ message: (e as Error).message, refresh: !action })
     } finally {
       if (sequence.current === id && action) {
         writing.current = false
@@ -273,7 +312,8 @@ export function Community({
   }
   useEffect(() => {
     setBusy(false)
-    setError('')
+    setError(undefined)
+    setUnchecked(undefined)
     update()
     const watcher = watchForeground(() => update())
     return () => {
@@ -317,9 +357,9 @@ export function Community({
           <RefreshCw size={17} />
         </button>
       </div>
-      {error && (
+      {error && !(error.refresh && unchecked && support) && (
         <div role="alert" className="alert">
-          <span>{error}</span>
+          <span>{error.message}</span>
           <button className="retry" disabled={busy} onClick={() => update()}>
             Обновить
           </button>
@@ -341,12 +381,14 @@ export function Community({
           </button>
         )}
       {info && <MemberCard info={info} person={person} busy={busy} change={update} />}
-      {!profile && section === 'feed' && data?.support?.day === today && (
+      {data && support && (
         <Support
           key={today}
           people={data.people}
-          support={data.support}
-          busy={busy}
+          support={support}
+          busy={busy || !!unchecked}
+          unchecked={unchecked}
+          refresh={async () => (await update()) === true}
           change={update}
           findFriends={() => select('people')}
         />

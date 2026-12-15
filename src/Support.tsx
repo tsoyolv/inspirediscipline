@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { HeartHandshake, LockKeyhole, Send } from 'lucide-react'
 import {
   encouragement,
@@ -7,24 +7,67 @@ import {
   type Member,
   type PrivateSupport,
 } from '../shared/community.js'
-import { Avatar } from './ui.js'
+import { Avatar, keepInView } from './ui.js'
 import { shortId } from './session.js'
 import './support.css'
 
 const requestText = 'Мне сегодня пригодится поддержка'
 const label = (person: Member) => (person.id === 'personal' ? 'Владелец Mac' : shortId(person.id))
 const choices = Object.keys(encouragement) as Encouragement[]
+type SupportAction = Extract<CommunityAction, { day: string }>
+export type SupportFailure = { action: SupportAction; message: string }
+
+export function supportError(action: SupportAction) {
+  const check =
+    action.type === 'askSupport'
+      ? 'дошла ли просьба'
+      : action.type === 'closeSupport'
+        ? 'удалена ли просьба'
+        : action.reply
+          ? 'дошёл ли ответ'
+          : 'удалён ли ответ'
+  return 'Нет связи с Mac. Обновите ленту, чтобы проверить, ' + check + '.'
+}
+
+function Verify({ message, refresh }: { message: string; refresh: () => Promise<boolean> }) {
+  const alert = useRef<HTMLDivElement>(null)
+  const [checking, setChecking] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useLayoutEffect(() => {
+    if (alert.current) keepInView(alert.current, 'nearest')
+  }, [])
+  return (
+    <div role="alert" className="alert" ref={alert}>
+      <span>{failed ? 'Проверить пока не удалось. Проверьте Wi-Fi и обновите ленту.' : message}</span>
+      <button
+        className="retry"
+        disabled={checking}
+        onClick={async () => {
+          setChecking(true)
+          setFailed(!(await refresh()))
+          setChecking(false)
+        }}
+      >
+        {checking ? 'Проверяем…' : 'Обновить'}
+      </button>
+    </div>
+  )
+}
+
 type Options = {
   support: PrivateSupport
   people: Member[]
   busy: boolean
-  change: (action: CommunityAction) => void
+  unchecked?: SupportFailure
+  refresh: () => Promise<boolean>
+  change: (action: SupportAction) => void
   findFriends: () => void
 }
 
-function Ask({ people, support, busy, change, findFriends }: Options) {
-  const [expanded, setExpanded] = useState(false)
-  const [target, setTarget] = useState('')
+function Ask({ people, support, busy, change, findFriends, unchecked, refresh }: Options) {
+  const pending = unchecked?.action.type === 'askSupport' ? unchecked.action : undefined
+  const [expanded, setExpanded] = useState(!!pending)
+  const [target, setTarget] = useState(pending?.target ?? '')
   const friends = people.filter((p) => p.following && p.followsYou)
   const friend = friends.find((p) => p.id === target)
   return (
@@ -85,16 +128,20 @@ function Ask({ people, support, busy, change, findFriends }: Options) {
               Просьбу увидит только выбранный друг в своей ленте. Личный план и отметки останутся у вас.
               Просьба и ответ видны до полуночи по Стамбулу.
             </small>
-            <button
-              className="primary"
-              disabled={!friend || busy}
-              onClick={() =>
-                friend && change({ type: 'askSupport', day: support.day, target: friend.id })
-              }
-            >
-              <Send size={17} />
-              Отправить другу
-            </button>
+            {pending && unchecked ? (
+              <Verify message={unchecked.message} refresh={refresh} />
+            ) : (
+              <button
+                className="primary"
+                disabled={!friend || busy}
+                onClick={() =>
+                  friend && change({ type: 'askSupport', day: support.day, target: friend.id })
+                }
+              >
+                <Send size={17} />
+                Отправить другу
+              </button>
+            )}
           </>
         ))}
     </div>
@@ -102,21 +149,43 @@ function Ask({ people, support, busy, change, findFriends }: Options) {
 }
 
 export function Support(options: Options) {
-  const {
-    people,
-    support: { requests, day },
-    busy,
-    change,
-  } = options
+  const { people, support, busy, unchecked } = options
+  const { requests, day } = support
   const sent = requests.some((r) => r.sent)
+  const section = useRef<HTMLElement>(null)
+  const requested = useRef<SupportAction>(undefined)
+  function change(action: SupportAction) {
+    requested.current = action
+    options.change(action)
+  }
+  async function refresh() {
+    requested.current = unchecked?.action
+    const updated = await options.refresh()
+    if (!updated) requested.current = undefined
+    return updated
+  }
+  // The confirmation can replace a tall form above the viewport. Only follow
+  // an explicit action on this screen, never a routine background refresh.
+  useLayoutEffect(() => {
+    const action = requested.current
+    requested.current = undefined
+    if (!action || unchecked || !section.current) return
+    const target = section.current.querySelector<HTMLElement>(
+      action.type === 'replySupport'
+        ? '#support-' + action.id + ' .support-choices'
+        : '.support-mine, .support-ask .primary, .support-ask > .text-button',
+    )
+    if (target) keepInView(target, 'nearest')
+  }, [support, unchecked])
   return (
-    <section className="private-support" aria-label="Поддержка друзей">
+    <section className="private-support" aria-label="Поддержка друзей" ref={section}>
       {requests.map(({ id, sent, peer, reply }) => {
         const person = people.find((p) => p.id === peer && p.following && p.followsYou)
         if (!person) return null
         return (
           <article
-            className="support-message"
+            className={sent ? 'support-message support-mine' : 'support-message'}
+            id={'support-' + id}
             key={id}
             aria-label={sent ? 'Моя просьба' : 'Просьба друга'}
           >
@@ -131,7 +200,9 @@ export function Support(options: Options) {
               <LockKeyhole aria-label="Личное" size={17} />
             </div>
             <p>«{requestText}»</p>
-            {sent ? (
+            {unchecked && 'id' in unchecked.action && unchecked.action.id === id ? (
+              <Verify message={unchecked.message} refresh={refresh} />
+            ) : sent ? (
               <>
                 {reply && (
                   <strong className="support-response" role="status">
@@ -175,7 +246,7 @@ export function Support(options: Options) {
           </article>
         )
       })}
-      {!sent && <Ask {...options} />}
+      {!sent && <Ask {...options} change={change} refresh={refresh} />}
     </section>
   )
 }
