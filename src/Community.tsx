@@ -182,6 +182,7 @@ export function Community({
   space,
   profile,
   visit,
+  ranking,
   challenges,
   showChallenge,
   refreshChallenges,
@@ -196,6 +197,7 @@ export function Community({
   space: Account
   profile?: Account
   visit: (id?: Account) => void
+  ranking: () => void
   challenges: PublicChallenge[]
   showChallenge: (id: string) => void
   refreshChallenges: () => void
@@ -333,6 +335,9 @@ export function Community({
       {snapshot && section === 'people' && (
         <div hidden={!!profile || !data}>
           <People people={snapshot.people} busy={busy} change={update} open={open} />
+          <button className="secondary rank-link" onClick={ranking}>
+            Рейтинг дисциплины
+          </button>
         </div>
       )}
       {data && (section !== 'people' || profile) && (

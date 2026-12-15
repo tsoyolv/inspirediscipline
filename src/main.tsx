@@ -37,6 +37,8 @@ import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { PublicDetails, PublishPreview } from './PublicChallenges.js'
 import { Community } from './Community.js'
+import { DisciplineView, progressTabs } from './Discipline.js'
+import type { Scope } from '../shared/discipline.js'
 import type { Idea } from '../shared/community.js'
 import { SharePreview } from './Feed.js'
 import { Editor } from './Editor.js'
@@ -48,6 +50,7 @@ import {
   rememberListFocus,
   reveal,
   Sheet,
+  Tabs,
   visibleRow,
   type Highlight,
 } from './ui.js'
@@ -136,6 +139,8 @@ function App({
   const [state, setState] = useState<State>()
   const [date, setDate] = useState(istanbulDate())
   const [basePage, setPage] = useState<Page>('day')
+  const [progress, setProgress] = useState<keyof typeof progressTabs>('personal')
+  const [scope, setScope] = useState<Scope>('friends')
   const [visits, setVisits] = useState<{ id: Account; from?: Modal }[]>([])
   const visit = visits.at(-1)
   const page = visit ? 'community' : basePage
@@ -186,6 +191,8 @@ function App({
     if (page !== next) setFilter('all')
     setVisits([])
     setPage(next)
+    setProgress('personal')
+    setScope('friends')
     setShared(false)
     if (next === 'community' && !updating.current) load()
     if (next === 'day') setDate(lastDay.current)
@@ -758,7 +765,35 @@ function App({
             />
           </div>
         )}
-        {page === 'stats' && (
+        {page === 'stats' && state.space !== 'demo' && (
+          <div className="progress-tabs">
+            <Tabs labels={progressTabs} value={progress} select={setProgress} />
+          </div>
+        )}
+        {page === 'stats' && state.space !== 'demo' && progress !== 'personal' && (
+          <DisciplineView
+            key={state.space + progress}
+            space={state.space}
+            token={token}
+            expired={expired}
+            today={state.today}
+            impact={progress === 'impact'}
+            scope={scope}
+            select={setScope}
+            visit={visitProfile}
+            habits={() => {
+              navigate('items')
+              setFilter('habit')
+            }}
+            mine={() => navigate('challenges')}
+            challenges={() => {
+              navigate('challenges')
+              setShared(true)
+              load()
+            }}
+          />
+        )}
+        {page === 'stats' && (state.space === 'demo' || progress === 'personal') && (
           <Stats
             state={state}
             support={() => navigate('community')}
@@ -778,6 +813,10 @@ function App({
             avatar={state.avatar}
             profile={visit?.id}
             visit={visitProfile}
+            ranking={() => {
+              navigate('stats')
+              setProgress('ranking')
+            }}
             today={state.today}
             challenges={state.publicChallenges}
             showChallenge={showChallenge}

@@ -377,7 +377,7 @@ export function PublicDetails({
         </button>
       ) : canStart(entry, state.today) ? (
         <>
-          <p>Участие, имя и номер профиля увидят все. Отметки и результат видите только вы.</p>
+          <p>Участие, имя и номер профиля увидят все. История отметок остаётся личной.</p>
           <button className="primary" onClick={() => act({ type: 'joinPublic', challenge: id })}>
             Вступить и добавить в план
           </button>

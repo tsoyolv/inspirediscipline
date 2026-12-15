@@ -188,6 +188,11 @@ export async function initialize(db: Database, today: string) {
     await q(`CREATE TABLE IF NOT EXISTS yd_members (
       owner text PRIMARY KEY REFERENCES yd_profiles CHECK (owner <> 'demo')
     )`)
+    // Both existing and new members start outside the voluntary ranking.
+    await q(
+      'ALTER TABLE yd_members ADD COLUMN IF NOT EXISTS rank_visible boolean NOT NULL DEFAULT false',
+    )
+    await q('ALTER TABLE yd_members ADD COLUMN IF NOT EXISTS rank_version integer NOT NULL DEFAULT 1')
     await q(`CREATE TABLE IF NOT EXISTS yd_follows (
       follower text NOT NULL REFERENCES yd_members, followed text NOT NULL REFERENCES yd_members,
       PRIMARY KEY (follower,followed), CHECK (follower <> followed)

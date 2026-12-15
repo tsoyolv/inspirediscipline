@@ -8,6 +8,7 @@ import type { Database } from './db.js'
 import { execute, Invalid } from './service.js'
 import { AccessDenied, authorize, directory, issue, login, revoke } from './access.js'
 import { community } from './community.js'
+import { discipline } from './discipline.js'
 
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -105,7 +106,7 @@ export function createApp(
           return json(200, { ok: true })
         }
       }
-      if (route === '/api/state' || route === '/api/community') {
+      if (route === '/api/state' || route === '/api/community' || route === '/api/discipline') {
         if (req.method !== 'GET' && req.method !== 'POST')
           return json(405, { error: 'Метод не поддерживается' })
         const requested = url.searchParams.get('space')
@@ -113,6 +114,10 @@ export function createApp(
         if (typeof space !== 'function' && space !== 'demo' && space !== 'personal')
           throw new Invalid('Выберите профиль')
         const input = req.method === 'POST' ? await body(req) : undefined
+        if (route === '/api/discipline') {
+          if (space === 'demo') throw new Invalid('Откройте личный план для доступа к рейтингу.')
+          return json(200, await discipline(db, date(), space, input))
+        }
         if (route === '/api/community') {
           if (space === 'demo') throw new Invalid('Откройте личный план для доступа к сообществу.')
           return json(200, await community(db, space, input, url.searchParams.get('author'), date()))
