@@ -561,6 +561,7 @@ export async function checkMobile(browser: Browser, snap: (p: Page, name: string
       await key('Enter')
       const title = 'Прогулки после обеда ' + width
       await p.getByLabel('Название').fill(title)
+      await button('Дополнительные настройки').press('Enter')
       const target = p.getByLabel('Сколько раз')
       await target.fill('14')
       const reduced = 365

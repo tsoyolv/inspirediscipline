@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   areas,
+  canStart,
   catalog,
   daily,
   EditConflict,
@@ -16,6 +17,7 @@ import {
   startChallenge,
   symbols,
   type Action,
+  type ChallengeSpec,
   type Entry,
   type Item,
   type LocalChallenge,
@@ -53,8 +55,16 @@ const spec = z
     plan,
     description: z.string().trim().max(360),
     target: z.number().int().min(1).max(365),
+    rules: z
+      .strictObject({
+        end: date.optional(),
+        onMiss: z.enum(['keep', 'stepBack']),
+      })
+      .optional(),
   })
   .refine((c) => c.plan.kind === 'habit' || c.target === 1)
+  .refine((c) => c.rules?.onMiss !== 'stepBack' || (c.plan.kind === 'habit' && c.target > 1))
+  .refine((c) => canStart(c, c.plan.date))
 const schema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('create'),
@@ -88,7 +98,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   ])
   const items = await q<Item>(
     `SELECT i.id, i.version, title, kind, icon, area, points, days, start_day::text AS date,
-    at_time AS time, challenge, i.target, archived,
+    at_time AS time, challenge, i.target, archived, c.rules,
     CASE WHEN c.audience IN ('public','withdrawn') THEN
       json_build_object('description',c.description,'closed',c.audience='withdrawn') END AS "sharedChallenge",
     CASE WHEN ins.post IS NOT NULL THEN
@@ -110,6 +120,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   for (const item of items) {
     if (!item.inspiration) delete item.inspiration
     if (!item.sharedChallenge) delete item.sharedChallenge
+    if (!item.rules) delete item.rules
     item.log = []
     item.previous = []
   }
@@ -131,9 +142,10 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   )
   for (const { item, ...rule } of history) index.get(item)!.previous.push(rule)
   const challenges = await q<LocalChallenge>(
-    'SELECT id, plan, description, target, published, audience, version FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
+    'SELECT id, plan, description, target, published, audience, version, rules FROM yd_challenges WHERE owner=$1 ORDER BY seq DESC',
     [space],
   )
+  for (const c of challenges) if (!c.rules) delete c.rules
   return {
     today,
     name,
@@ -160,6 +172,11 @@ async function setArchived(q: Query, item: Item, archived: boolean, today: strin
   if (item.archived === archived) return
   if (item.kind === 'habit') await rememberSchedule(q, item, today)
   await q('UPDATE yd_items SET archived=$1, version=version+1 WHERE id=$2', [archived, item.id])
+}
+
+function checkStart(c: ChallengeSpec, today: string) {
+  if (!canStart(c, today))
+    throw new Invalid('Для цели осталось мало дней. Проверьте даты, расписание и число выполнений.')
 }
 
 async function apply(q: Query, s: State, a: Action) {
@@ -195,21 +212,20 @@ async function apply(q: Query, s: State, a: Action) {
   }
   if (a.type === 'draft') {
     const { plan, description, target } = a.spec
+    const rules = a.spec.rules ? JSON.stringify(a.spec.rules) : null
+    checkStart(a.spec, s.today)
     if (!a.previous) {
       const createdId = randomUUID()
-      await q('INSERT INTO yd_challenges (id,owner,plan,description,target) VALUES ($1,$2,$3,$4,$5)', [
-        createdId,
-        s.space,
-        JSON.stringify(plan),
-        description,
-        target,
-      ])
+      await q(
+        'INSERT INTO yd_challenges (id,owner,plan,description,target,rules) VALUES ($1,$2,$3,$4,$5,$6)',
+        [createdId, s.space, JSON.stringify(plan), description, target, rules],
+      )
       return { createdId }
     }
     const saved = await q(
-      `UPDATE yd_challenges SET plan=$1, description=$2, target=$3, version=version+1
+      `UPDATE yd_challenges SET plan=$1, description=$2, target=$3, version=version+1, rules=$7
       WHERE id=$4 AND owner=$5 AND version=$6 AND NOT published RETURNING id`,
-      [JSON.stringify(plan), description, target, a.previous.id, s.space, a.previous.version],
+      [JSON.stringify(plan), description, target, a.previous.id, s.space, a.previous.version, rules],
     )
     if (!saved.length) throw new Invalid('Черновик уже изменён или опубликован. Откройте его заново.')
     return
@@ -219,7 +235,8 @@ async function apply(q: Query, s: State, a: Action) {
     if (shared && s.space === 'demo') throw new Invalid('Для публикации откройте личный план.')
     const draft = s.challenges.find((c) => c.id === a.id && !c.published && c.version === a.version)
     if (!draft) throw new Invalid('Черновик изменился. Обновите список перед публикацией.')
-    // Share exactly the first available date from the preview, never a stale draft date.
+    checkStart(draft, s.today)
+    // Keep an explicit common window. Flexible starts publish the first available day.
     const plan = startChallenge(draft.plan, s.today)
     const first = firstDay(plan, plan.date)
     if (shared && first > maxDate) throw new Invalid('Нет доступных дней для старта.')
@@ -231,7 +248,7 @@ async function apply(q: Query, s: State, a: Action) {
         s.space,
         a.version,
         shared ? 'public' : 'private',
-        JSON.stringify(shared ? { ...plan, date: first } : draft.plan),
+        JSON.stringify(shared && !draft.rules?.end ? { ...plan, date: first } : draft.plan),
       ],
     )
     if (!published.length) throw new Invalid('Черновик изменился. Обновите список перед публикацией.')
@@ -252,14 +269,14 @@ async function apply(q: Query, s: State, a: Action) {
     if (existing?.archived) throw new Invalid('Челлендж в архиве. Откройте его, чтобы вернуться.')
     if (existing) return
     // Lock the rules through insertion, so withdrawal and a late join cannot race.
-    const [c] = await q<Pick<LocalChallenge, 'id' | 'plan' | 'target'>>(
-      `SELECT id,plan,target FROM yd_challenges
+    const [c] = await q<ChallengeSpec & { id: string }>(
+      `SELECT id,plan,target,description,rules FROM yd_challenges
        WHERE id=$1 AND published AND audience='public' FOR SHARE`,
       [a.challenge],
     )
     if (!c) throw new Invalid('Челлендж недоступен. Обновите список общих челленджей.')
+    checkStart(c, s.today)
     const plan = startChallenge(c.plan, s.today)
-    if (firstDay(plan, plan.date) > maxDate) throw new Invalid('Нет доступных дней для старта.')
     await insert(q, s.space, plan, c.id, c.target)
     return
   }
@@ -269,6 +286,7 @@ async function apply(q: Query, s: State, a: Action) {
       (c) => c.id === a.challenge && c.published && c.audience === 'private',
     )
     if (custom) {
+      checkStart(custom, s.today)
       await insert(q, s.space, startChallenge(custom.plan, s.today), custom.id, custom.target)
       return
     }

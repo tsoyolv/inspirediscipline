@@ -1,9 +1,12 @@
 import { PencilLine, Plus } from 'lucide-react'
 import {
   areas,
+  canStart,
   catalog,
   done,
   finished,
+  goalProgress,
+  periodEnded,
   type Action,
   type Item,
   type LocalChallenge,
@@ -32,7 +35,9 @@ export function Challenges({
   show: (id: string) => void
   refresh: () => void
 }) {
-  const active = state.items.filter((i) => i.challenge && !i.archived && !finished(i))
+  const unfinished = state.items.filter((i) => i.challenge && !i.archived && !finished(i))
+  const active = unfinished.filter((i) => !periodEnded(i, state.today))
+  const past = unfinished.filter((i) => periodEnded(i, state.today))
   const complete = state.items.filter((i) => i.challenge && !i.archived && finished(i))
   const taken = new Set(state.items.map((i) => i.challenge))
   const available = catalog.filter((c) => !taken.has(c.id))
@@ -56,35 +61,49 @@ export function Challenges({
       <section>
         <h2>{title}</h2>
         <div className="cards">
-          {items.map((i) => (
-            <button id={'result-' + i.id} className="card stack left" key={i.id} onClick={() => open(i)}>
-              <div className="split">
-                <Icon name={i.icon} />
-                <Points value={i.points} />
-              </div>
-              <h3>{i.title}</h3>
-              {i.sharedChallenge && (
-                <small>
-                  {i.sharedChallenge.closed ? 'Снят с публикации · Можно продолжать' : 'Общий челлендж'}
-                </small>
-              )}
-              <div>
-                <p>
-                  {i.kind === 'task'
-                    ? 'Задача · ' + formatPlanDate(i.date, state.today)
-                    : 'Выполнено ' + i.log.length + ' из ' + i.target}
-                </p>
-                <Bar n={i.log.length} total={i.target} />
-              </div>
-              <b className="text-button">
-                {finished(i)
-                  ? 'Посмотреть результат'
-                  : done(i, state.today)
-                    ? 'Сегодня выполнено'
-                    : 'Открыть'}
-              </b>
-            </button>
-          ))}
+          {items.map((i) => {
+            const progress = goalProgress(i, state.today, state.today)
+            return (
+              <button
+                id={'result-' + i.id}
+                className="card stack left"
+                key={i.id}
+                onClick={() => open(i)}
+              >
+                <div className="split">
+                  <Icon name={i.icon} />
+                  <Points value={i.points} />
+                </div>
+                <h3>{i.title}</h3>
+                {i.sharedChallenge && (
+                  <small>{i.sharedChallenge.closed ? 'Снят с публикации' : 'Общий челлендж'}</small>
+                )}
+                <div>
+                  <p>
+                    {i.kind === 'task'
+                      ? 'Задача · ' + formatPlanDate(i.date, state.today)
+                      : (i.rules?.onMiss === 'stepBack' ? 'Шаги к цели · ' : 'Выполнено ') +
+                        progress +
+                        ' из ' +
+                        i.target}
+                  </p>
+                  <Bar n={progress} total={i.target} />
+                  {i.rules?.end && (
+                    <small>По {formatPlanDate(i.rules.end, state.today)} включительно</small>
+                  )}
+                </div>
+                <b className="text-button">
+                  {finished(i)
+                    ? 'Посмотреть результат'
+                    : periodEnded(i, state.today)
+                      ? 'Открыть историю'
+                      : done(i, state.today)
+                        ? 'Сегодня выполнено'
+                        : 'Открыть'}
+                </b>
+              </button>
+            )
+          })}
         </div>
       </section>
     )
@@ -139,7 +158,7 @@ export function Challenges({
                       <button
                         className="secondary"
                         aria-describedby={'title-' + c.id + ' terms-' + c.id}
-                        disabled={busy}
+                        disabled={busy || !canStart(c, state.today)}
                         onClick={() => act({ type: 'publish', id: c.id, version: c.version })}
                       >
                         Только себе
@@ -147,7 +166,7 @@ export function Challenges({
                       {state.space !== 'demo' && (
                         <button
                           className="primary"
-                          disabled={busy}
+                          disabled={busy || !canStart(c, state.today)}
                           aria-describedby={'title-' + c.id + ' terms-' + c.id}
                           onClick={() => preview(c)}
                         >
@@ -167,7 +186,7 @@ export function Challenges({
                 {published.map((c) => (
                   <article className="card stack" key={c.id} id={'challenge-' + c.id}>
                     <Conditions entry={c} today={state.today} />
-                    {join(c.id)}
+                    {canStart(c, state.today) && join(c.id)}
                   </article>
                 ))}
               </div>
@@ -198,6 +217,7 @@ export function Challenges({
             </section>
           )}
           {group('Завершённые', complete)}
+          {group('Прошедшие', past)}
         </>
       )}
     </div>

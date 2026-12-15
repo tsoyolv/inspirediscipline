@@ -29,7 +29,7 @@ import {
   areas,
   entryOn,
   finished,
-  progressThrough,
+  goalProgress,
   scheduleAt,
   scheduled,
   streak,
@@ -384,7 +384,7 @@ export function ItemRow({
                 {item.challenge && (
                   <span className="trophy">
                     <Trophy size={14} />
-                    {progressThrough(item, date)}/{item.target}
+                    {goalProgress(item, date, today)}/{item.target}
                   </span>
                 )}
                 {count > 0 && !item.challenge && (

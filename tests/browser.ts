@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { checkSchedule } from './schedule-browser.js'
+import { checkRules } from './rules-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkSignOut } from './signout-browser.js'
@@ -47,6 +48,7 @@ const snap = async (p: Page, name: string) => {
 }
 try {
   await checkContrast(browser, url, snap)
+  await checkRules(browser, snap)
   for (const width of [390, 320, 375, 430, 768, 1024, 1440]) {
     const mobile = width < 900
     const p = await browser.newPage({
@@ -161,7 +163,8 @@ try {
     await p.goto(url)
     await tap('Челленджи')
     await tap('Создать челлендж')
-    if (!habit) await tap('Задача')
+    await tap('Дополнительные настройки')
+    if (!habit) await tap('Разовое событие')
     await p.getByLabel('Название').fill('Новый черновик')
     await p.getByLabel('Условия').fill(description)
     if (habit) {
@@ -172,6 +175,7 @@ try {
       await p.getByLabel('Сколько раз').fill('1')
     }
     await p.getByLabel('Время').fill('13:30')
+    await tap('Дополнительные настройки')
     await snap(p, 'create-challenge-' + width)
     const saveButton = await p.getByRole('button', { name: 'Сохранить черновик' }).boundingBox()
     assert.ok(saveButton && saveButton.y + saveButton.height <= p.viewportSize()!.height)

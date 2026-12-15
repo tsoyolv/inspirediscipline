@@ -61,6 +61,7 @@ export async function checkValidation(
       await tap('Закрыть')
       if (challenge) await tap('Челленджи')
       await tap(challenge ? 'Новый челлендж' : 'Добавить')
+      if (challenge) await tap('Дополнительные настройки')
       const title = p.getByLabel('Название')
       const date = p.getByLabel('Начало')
       const time = p.getByLabel('Время', { exact: true })
@@ -114,9 +115,9 @@ export async function checkValidation(
           await checkIssue(p, target, 'Введите целое число от 1 до 365')
         }
         await snap(p, 'invalid-target-' + width)
-        await tap('Задача')
+        await tap('Разовое событие')
         await noIssue()
-        await tap('Привычка')
+        await tap('Серия')
         await target.fill('14')
       }
       assert.equal(await title.inputValue(), text)

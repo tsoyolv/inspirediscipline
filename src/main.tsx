@@ -16,6 +16,8 @@ import {
   done,
   EditConflict,
   finished,
+  lastChallengeDay,
+  periodEnded,
   istanbulDate,
   maxDate,
   minDate,
@@ -504,6 +506,8 @@ function App({
       if (i.kind === 'task') selectedDay = i.date
       else if ((page === 'challenges' || modal?.type === 'publicDetails') && finished(i))
         selectedDay = i.log.at(-1)!.date
+      else if ((page === 'challenges' || modal?.type === 'publicDetails') && periodEnded(i, state.today))
+        selectedDay = lastChallengeDay(i)
       setModal({ type: 'detail', id: i.id, date: selectedDay })
     },
     mark: (i: Item, d: string, keyboard: boolean) => {

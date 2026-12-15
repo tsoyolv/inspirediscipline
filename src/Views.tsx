@@ -6,7 +6,9 @@ import {
   done,
   entryOn,
   finished,
+  goalProgress,
   levelSize,
+  periodEnded,
   progressThrough,
   scheduleAt,
   scheduled,
@@ -67,7 +69,9 @@ export function Details({
     scheduled(item, date) &&
     (!item.challenge || !finished(item) || checked)
   const from = date > today ? today : date
-  const progress = progressThrough(item, from)
+  const progress = goalProgress(item, from, today)
+  const completed = progressThrough(item, from)
+  const earned = completed * item.points
   const days = Array.from({ length: 14 }, (_, k) => shift(from, k - 13))
   return (
     <div className="stack">
@@ -87,6 +91,12 @@ export function Details({
         </small>
       )}
       <div className="facts">
+        {item.rules?.end && (
+          <span>
+            {periodEnded(item, today) ? 'Период закончился' : 'Последний день'}
+            <b>{formatPlanDate(item.rules.end, today)}</b>
+          </span>
+        )}
         <span>
           Сфера<b>{areas[entry?.area ?? rule.area]}</b>
         </span>
@@ -118,12 +128,28 @@ export function Details({
         <>
           <div>
             <div className="split">
-              <strong>{progress >= item.target ? 'Цель достигнута' : 'Выполнено'}</strong>
+              <strong>
+                {progress >= item.target
+                  ? 'Цель достигнута'
+                  : item.rules?.onMiss === 'stepBack'
+                    ? 'Шаги к цели'
+                    : 'Выполнено'}
+              </strong>
               <b>
                 {progress} из {item.target}
               </b>
             </div>
             <Bar n={progress} total={item.target} />
+            {item.rules?.onMiss === 'stepBack' && (
+              <small className="miss-help">
+                {completed > 0 && (
+                  <b>
+                    Отметок · {completed} · +{earned} {pointLabel(earned)}
+                  </b>
+                )}
+                За пропуск −1 шаг, минимум 0. Личные очки сохраняются.
+              </small>
+            )}
           </div>
           <div>
             <div className="split">
@@ -159,7 +185,11 @@ export function Details({
         </button>
       )}
       {!canMark && !item.archived && !finished(item) && (
-        <p>Откройте запланированный день в календаре, чтобы поставить отметку.</p>
+        <p>
+          {periodEnded(item, today)
+            ? 'Период закончился. В календаре можно уточнить отметки за прошедшие дни.'
+            : 'Откройте запланированный день в календаре, чтобы поставить отметку.'}
+        </p>
       )}
       {item.inspiration && (
         <StartSharing shared={item.inspiration.shareStart} busy={busy} change={sharing} />

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ChevronRight, RefreshCw, Search, Send, Trophy, UsersRound } from 'lucide-react'
 import {
   areas,
+  canStart,
   firstDay,
   startChallenge,
   type Action,
@@ -28,7 +29,9 @@ export function Conditions({
   edit?: ReactNode
   preview?: boolean
 }) {
-  const plan = joined ?? startChallenge(entry.plan, today)
+  const end = entry.rules?.end
+  const available = canStart(entry, today)
+  const plan = joined ?? (available ? startChallenge(entry.plan, today) : entry.plan)
   const first = firstDay(plan, plan.date)
   return (
     <>
@@ -47,8 +50,16 @@ export function Conditions({
       </div>
       {entry.description && <p className="conditions">{entry.description}</p>}
       <div className="facts grow">
+        {end && plan.kind === 'habit' && (
+          <span className="challenge-period">
+            Общие даты
+            <b>
+              {formatPlanDate(entry.plan.date, today)} – {formatPlanDate(end, today)}
+            </b>
+          </span>
+        )}
         <span>
-          {plan.kind === 'task' ? 'Срок' : 'Первый день'}
+          {plan.kind === 'task' ? (end ? 'Дата для всех' : 'Срок') : 'Первый день'}
           <b>
             {formatPlanDate(first, today)} {plan.time}
           </b>
@@ -61,7 +72,17 @@ export function Conditions({
             </b>
           </span>
         )}
+        {entry.rules?.onMiss === 'stepBack' && (
+          <span>
+            За пропуск<b>−1 шаг</b>
+          </span>
+        )}
       </div>
+      {!joined && !available && (
+        <small className="challenge-limit">
+          {end && end < today ? 'Срок прошёл' : 'Для цели осталось мало дней'}
+        </small>
+      )}
     </>
   )
 }
@@ -149,6 +170,16 @@ export function PublicBoard({
                         c.target +
                         (new Intl.PluralRules('ru').select(c.target) === 'few' ? ' раза' : ' раз')}
                   </span>
+                  {c.rules?.end && (
+                    <span className="meta">
+                      {c.rules.end < state.today
+                        ? 'Срок прошёл'
+                        : !joined && !canStart(c, state.today)
+                          ? 'Приём завершён'
+                          : (c.plan.kind === 'task' ? 'Общая дата · ' : 'По ') +
+                            formatPlanDate(c.rules.end, state.today)}
+                    </span>
+                  )}
                 </div>
                 {c.description && <p className="conditions">{c.description}</p>}
                 <div className="split roster-count">
@@ -215,10 +246,10 @@ export function PublishPreview({
         получат приглашение в ленте.
       </p>
       <p>
-        У каждого свой старт. Выполнение отмечают на честном слове. Условия закрепятся. Публикацию можно
-        будет убрать.
+        {draft.rules?.end ? 'Даты общие для всех.' : 'У каждого свой старт.'} Выполнение отмечают на
+        честном слове. Условия закрепятся. Публикацию можно будет убрать.
       </p>
-      <button className="primary" onClick={publish}>
+      <button className="primary" onClick={publish} disabled={!canStart(draft, today)}>
         <Send size={18} />
         Опубликовать для всех
       </button>
@@ -290,18 +321,26 @@ export function PublicDetails({
           </ul>
         )}
       </div>
-      <p>У каждого свой старт. Подтверждение на честном слове. Пропуски не отнимают очки.</p>
+      <p>
+        {entry.rules?.end ? 'Даты общие для всех.' : 'У каждого свой старт.'} Подтверждение на честном
+        слове.{' '}
+        {entry.rules?.onMiss === 'stepBack'
+          ? 'За пропуск после полуночи снимается один шаг к цели. Личные очки сохраняются.'
+          : 'Пропуски не отнимают очки.'}
+      </p>
       {joined ? (
         <button className="primary" onClick={() => open(joined)}>
           {joined.archived ? 'Открыть в архиве' : 'Мой результат'}
         </button>
-      ) : (
+      ) : canStart(entry, state.today) ? (
         <>
           <p>Все увидят имя и номер профиля. Отметки и результат видите только вы.</p>
           <button className="primary" onClick={() => act({ type: 'joinPublic', challenge: id })}>
             Вступить и добавить в план
           </button>
         </>
+      ) : (
+        <p>Вступление закрыто. Выберите другой челлендж.</p>
       )}
       {own && (
         <button className="text-button muted" onClick={() => ask(true)}>

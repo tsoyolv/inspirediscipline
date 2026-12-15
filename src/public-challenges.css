@@ -1,3 +1,41 @@
+.schedule-options:not([hidden]) {
+  display: contents;
+}
+.challenge-toggle {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 14px;
+  color: var(--primary);
+  background: var(--subtle);
+}
+.challenge-toggle strong {
+  font-size: 0.875rem;
+}
+.challenge-toggle small,
+.miss-help {
+  margin-top: 5px;
+}
+.miss-help b {
+  display: block;
+  color: var(--primary);
+}
+.challenge-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.challenge-editor .tabs button {
+  min-height: 42px;
+}
+.challenge-limit {
+  font-weight: 720;
+  color: var(--primary);
+  overflow-wrap: anywhere;
+}
+.facts .challenge-period {
+  flex-wrap: wrap;
+}
+.facts .challenge-period b {
+  overflow-wrap: anywhere;
+}
 .challenges > .tabs button {
   min-height: 42px;
 }

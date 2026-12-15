@@ -177,6 +177,7 @@ export async function initialize(db: Database, today: string) {
     // Older "published" records were locked to their original profile.
     await q(`ALTER TABLE yd_challenges ADD COLUMN IF NOT EXISTS audience text NOT NULL
       DEFAULT 'private' CHECK (audience IN ('private','public','withdrawn'))`)
+    await q('ALTER TABLE yd_challenges ADD COLUMN IF NOT EXISTS rules jsonb')
     await q(
       'CREATE INDEX IF NOT EXISTS yd_challenge_roster ON yd_items (challenge) WHERE challenge IS NOT NULL',
     )

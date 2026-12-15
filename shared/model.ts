@@ -66,6 +66,7 @@ export interface Item extends Plan {
   archived: boolean
   inspiration?: Inspiration
   sharedChallenge?: { description: string; closed: boolean }
+  rules?: ChallengeRules
   /** One entry per day, in ascending order as returned by the server. */
   log: Entry[]
   previous: PreviousSchedule[]
@@ -95,10 +96,16 @@ export interface StateResponse extends State {
   /** This particular request was committed earlier. The response is the current state. */
   replayed?: boolean
 }
+export interface ChallengeRules {
+  /** Inclusive shared deadline. Without it everyone starts at their own pace. */
+  end?: string
+  onMiss: 'keep' | 'stepBack'
+}
 export interface ChallengeSpec {
   plan: Plan
   description: string
   target: number
+  rules?: ChallengeRules
 }
 export interface LocalChallenge extends ChallengeSpec {
   id: string
@@ -209,6 +216,34 @@ export function firstDay(plan: Plan, from: string) {
 export function startChallenge(plan: Plan, today: string): Plan {
   return { ...plan, date: plan.date < today ? today : plan.date }
 }
+
+// Count selected weekdays in [from, until) without walking a long calendar.
+function slots(days: number[], from: string, until: string) {
+  if (from >= until) return 0
+  const length = (Date.parse(until) - Date.parse(from)) / 86400000
+  const start = weekday(from)
+  return (
+    Math.floor(length / 7) * days.length +
+    days.filter((day) => (day - start + 7) % 7 < length % 7).length
+  )
+}
+
+export function canStart(c: ChallengeSpec, today: string) {
+  const end = c.rules?.end ?? maxDate
+  const start = c.plan.date > today ? c.plan.date : today
+  if (c.plan.kind === 'task') return start <= end && (!c.rules?.end || c.plan.date === end)
+  return slots(c.plan.days, start, shift(end, 1)) >= c.target
+}
+
+export function periodEnded(item: Item, today: string) {
+  return !!item.rules?.end && item.rules.end < today
+}
+
+export function lastChallengeDay(item: Item) {
+  const end = item.rules?.end ?? item.date
+  if (item.kind === 'task') return item.date
+  return shift(end, -Math.min(...item.days.map((day) => (weekday(end) - day + 7) % 7)))
+}
 export const weekOf = (date: string) => daily.map((d) => shift(date, d - weekday(date)))
 // The first entry after the selected day also gives the count through that day.
 export function progressThrough(item: Item, date: string) {
@@ -227,9 +262,44 @@ export function entryOn(item: Item, date: string) {
   return entry?.date === date ? entry : undefined
 }
 export const done = (item: Item, date: string) => !!entryOn(item, date)
-export const finished = (item: Item) => item.log.length >= item.target
+// A missed day can cost one step toward this goal. Personal XP and the original
+// log are independent. Replay from the log so a corrected mark needs no cron job.
+export function goalProgress(item: Item, date: string, today: string) {
+  const through = date < today ? date : today
+  if (item.rules?.onMiss !== 'stepBack') return progressThrough(item, through)
+  let score = 0
+  let cursor = item.date
+  let index = 0
+  const advance = (until: string) => {
+    while (cursor < until) {
+      while (item.previous[index]?.until <= cursor) index++
+      const old = item.previous[index]
+      const rule = old ?? item
+      const stop = old && old.until <= until ? old.until : until
+      if (score && !rule.archived) score = Math.max(0, score - slots(rule.days, cursor, stop))
+      cursor = stop
+      if (old && stop === old.until) index++
+    }
+  }
+  for (const mark of item.log) {
+    if (mark.date > through) break
+    advance(mark.date)
+    if (++score >= item.target) return item.target
+    cursor = shift(mark.date, 1)
+  }
+  const until = item.rules.end && item.rules.end < through ? item.rules.end : through
+  advance(until === today ? today : shift(until, 1))
+  return score
+}
+export const finished = (item: Item) =>
+  item.log.length >= item.target &&
+  (item.rules?.onMiss !== 'stepBack' || goalProgress(item, maxDate, maxDate) >= item.target)
 export const overdue = (item: Item, today: string) =>
-  item.kind === 'task' && !item.archived && !item.log.length && item.date < today
+  item.kind === 'task' &&
+  !item.archived &&
+  !item.log.length &&
+  item.date < today &&
+  !periodEnded(item, today)
 
 // The first change after a day holds the rules that were in force that day.
 // Tasks have one deadline; their prior dates are informational only.
@@ -243,12 +313,14 @@ function habitDue(rule: Schedule, date: string) {
 
 export function scheduled(item: Item, date: string) {
   if (done(item, date)) return true
+  if (periodEnded(item, date)) return false
   if (item.kind === 'task') return !item.archived && date === item.date && !item.log.length
   if (item.challenge && finished(item) && date > item.log.at(-1)!.date) return false
   return habitDue(scheduleAt(item, date), date)
 }
 export function streak(item: Item, date: string, today = date) {
   if (item.kind === 'task' || !item.log.length) return 0
+  if (item.rules?.end && item.rules.end < date) date = item.rules.end
   // ISO calendar dates parse at UTC midnight. Only gaps need a schedule lookup.
   const day = 86400000
   const openDay = Date.parse(today)

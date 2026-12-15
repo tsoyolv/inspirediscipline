@@ -6,7 +6,7 @@ import type { Query } from './db.js'
 // the dates, progress and identifiers of participants' own items stay private.
 export async function publicChallenges(q: Query) {
   const entries = await q<PublicChallenge>(
-    `SELECT c.id, c.description, c.target,
+    `SELECT c.id, c.description, c.target, c.rules,
        json_build_object(
          'title', c.plan->'title', 'kind', c.plan->'kind', 'icon', c.plan->'icon',
          'area', c.plan->'area', 'points', c.plan->'points', 'days', c.plan->'days',
@@ -25,6 +25,7 @@ export async function publicChallenges(q: Query) {
      ORDER BY c.seq DESC`,
   )
   for (const c of entries) {
+    if (!c.rules) delete c.rules
     c.author.name = publicName(c.author.id, c.author.name)
     for (const p of c.participants) p.name = publicName(p.id, p.name)
   }

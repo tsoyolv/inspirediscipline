@@ -2,22 +2,35 @@ import { useState, type ReactNode } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import {
   areas,
+  canStart,
   daily,
   firstDay,
   maxDate,
   minDate,
+  shift,
   symbols,
   weekdays,
+  weekday,
   type Action,
   type Area,
   type Item,
   type Plan,
   type ChallengeSpec,
 } from '../shared/model.js'
-import { Icon, iconTitle, SaveButton, Tabs, useFieldError } from './ui.js'
+import { formatPlanDate, Icon, iconTitle, repeatLabel, SaveButton, Tabs, useFieldError } from './ui.js'
 import { requestId } from './api.js'
 import type { Idea } from '../shared/community.js'
 import { StartSharing } from './Feed.js'
+
+function suggestedEnd(plan: Plan, today: string, count: number) {
+  const start = plan.date > today ? plan.date : today
+  if (!plan.days.length || !Number.isInteger(count) || count < 1 || count > 365 || start > maxDate)
+    return start
+  const offsets = plan.days.map((d) => (d - weekday(start) + 7) % 7).sort((a, b) => a - b)
+  const index = count - 1
+  const end = shift(start, 7 * Math.floor(index / offsets.length) + offsets[index % offsets.length])
+  return end > maxDate ? maxDate : end
+}
 
 type EditorProps = { date: string; busy: boolean; failure?: ReactNode } & (
   | {
@@ -42,6 +55,10 @@ export function Editor(props: EditorProps) {
   const [original] = useState(item)
   const kind = !challenge ? props.kind : 'habit'
   const draft = challenge ? props.draft : undefined
+  const [advanced, expand] = useState(!!draft)
+  const [fixed, setFixed] = useState(!!draft?.rules?.end)
+  const [end, setEnd] = useState(draft?.plan.kind === 'habit' ? draft.rules?.end : undefined)
+  const [stepBack, setStepBack] = useState(draft?.rules?.onMiss === 'stepBack')
   const [target, setTarget] = useState(String(draft?.plan.kind === 'habit' ? draft.target : 7))
   const [description, setDescription] = useState(draft?.description ?? '')
   const [plan, setPlan] = useState<Plan>(
@@ -70,14 +87,43 @@ export function Editor(props: EditorProps) {
           },
   )
   const [showIcons, setIcons] = useState(false)
-  const error = useFieldError<'title' | 'days' | 'date' | 'time' | 'target'>()
+  type Field = 'title' | 'days' | 'date' | 'time' | 'target' | 'end'
+  const error = useFieldError<Field>()
+  function report(field: Field, message: string) {
+    if (challenge && field !== 'title' && field !== 'target') expand(true)
+    error.report(field, message)
+  }
   const change = (patch: Partial<Plan>) => {
     setPlan({ ...plan, ...patch })
     if (patch.title?.trim()) error.clear('title')
     if (patch.days?.length) error.clear('days')
     if (patch.kind === 'task') error.clear('days', 'target')
+    if (patch.kind || patch.date || patch.days) error.clear('end')
   }
   const habit = plan.kind === 'habit'
+  const goal = habit ? Number(target) : 1
+  const deadline = fixed ? (habit ? (end ?? suggestedEnd(plan, date, goal)) : plan.date) : undefined
+  const penalty = habit && goal > 1 && stepBack
+  const kindTabs = (
+    <Tabs
+      labels={
+        challenge ? { habit: 'Серия', task: 'Разовое событие' } : { habit: 'Привычка', task: 'Задача' }
+      }
+      value={plan.kind}
+      select={(mode) =>
+        change({
+          kind: mode,
+          ...(mode === 'habit' && !plan.days.length ? { days: daily } : {}),
+          ...(!draft && !plan.title
+            ? {
+                icon: mode === 'habit' ? 'plant' : 'work',
+                area: mode === 'habit' ? 'health' : 'work',
+              }
+            : {}),
+        })
+      }
+    />
+  )
   return (
     <form
       className={challenge ? 'stack challenge-editor' : idea ? 'stack idea-editor' : 'stack'}
@@ -88,32 +134,40 @@ export function Editor(props: EditorProps) {
           const input = e.currentTarget.elements.namedItem(name)
           return input instanceof HTMLInputElement && input.willValidate && !input.validity.valid
         }
-        if (!plan.title.trim()) return error.report('title', 'Введите название')
-        if (habit && !plan.days.length) return error.report('days', 'Выберите хотя бы один день недели')
-        if (!plan.date)
-          return error.report('date', habit ? 'Укажите дату начала' : 'Укажите срок задачи')
-        if (invalid('date')) return error.report('date', 'Укажите дату с 01.01.1900 по 31.12.2199')
+        if (!plan.title.trim()) return report('title', 'Введите название')
+        if (habit && !plan.days.length) return report('days', 'Выберите хотя бы один день недели')
+        if (!plan.date) return report('date', habit ? 'Укажите дату начала' : 'Укажите срок задачи')
+        if (invalid('date')) return report('date', 'Укажите дату с 01.01.1900 по 31.12.2199')
         if (habit && firstDay(plan, plan.date) > maxDate)
-          return error.report('days', 'Выберите день до конца 2199 года или более раннюю дату начала')
-        if (invalid('time')) return error.report('time', 'Укажите часы и минуты или очистите время')
+          return report('days', 'Выберите день до конца 2199 года или более раннюю дату начала')
+        if (invalid('time')) return report('time', 'Укажите часы и минуты или очистите время')
         if (challenge && habit && invalid('target'))
-          return error.report('target', 'Введите целое число от 1 до 365')
+          return report('target', 'Введите целое число от 1 до 365')
         const cleaned = {
           ...plan,
           title: plan.title.trim(),
           time: plan.time.slice(0, 5),
           days: habit ? plan.days : [],
         }
-        if (challenge)
-          props.save(
-            {
-              plan: cleaned,
-              description: description.trim(),
-              target: habit ? Number(target) : 1,
-            },
-            id,
-          )
-        else
+        if (challenge) {
+          if (fixed && habit && (!deadline || invalid('end')))
+            return report('end', 'Укажите последний день от начала челленджа до конца 2199 года')
+          const spec: ChallengeSpec = {
+            plan: cleaned,
+            description: description.trim(),
+            target: goal,
+            rules:
+              fixed || penalty ? { end: deadline, onMiss: penalty ? 'stepBack' : 'keep' } : undefined,
+          }
+          if (!canStart(spec, date))
+            return report(
+              fixed && habit ? 'end' : 'date',
+              habit
+                ? 'Мало дней для цели. Увеличьте срок или уменьшите число выполнений.'
+                : 'Общее событие должно быть сегодня или позже.',
+            )
+          props.save(spec, id)
+        } else
           props.save(
             original
               ? { type: 'edit', id: original.id, version: original.version, plan: cleaned }
@@ -123,24 +177,7 @@ export function Editor(props: EditorProps) {
       }}
     >
       {idea && <p>Настройте личную привычку под себя.</p>}
-      {!item && !idea && (
-        <Tabs
-          labels={{ habit: 'Привычка', task: 'Задача' }}
-          value={plan.kind}
-          select={(mode) =>
-            change({
-              kind: mode,
-              ...(mode === 'habit' && !plan.days.length ? { days: daily } : {}),
-              ...(!draft && !plan.title
-                ? {
-                    icon: mode === 'habit' ? 'plant' : 'work',
-                    area: mode === 'habit' ? 'health' : 'work',
-                  }
-                : {}),
-            })
-          }
-        />
-      )}
+      {!challenge && !item && !idea && kindTabs}
       <div>
         <label htmlFor="title">Название</label>
         <div className="title-row">
@@ -194,87 +231,181 @@ export function Editor(props: EditorProps) {
           />
         </label>
       )}
-      {habit && (
-        <div>
-          <div className="split">
-            <span className="label" id="days-label">
-              Дни недели
-            </span>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => change({ days: plan.days.length === 7 ? [] : daily })}
-            >
-              {plan.days.length === 7 ? 'Снять выбор' : 'Каждый день'}
-            </button>
-          </div>
-          <div className="picker" role="group" aria-labelledby="days-label" {...error.props('days')}>
-            {daily.map((d) => (
-              <button
-                type="button"
-                key={d}
-                aria-pressed={plan.days.includes(d)}
-                onClick={() =>
-                  change({
-                    days: plan.days.includes(d)
-                      ? plan.days.filter((i) => i !== d)
-                      : [...plan.days, d].sort(),
-                  })
-                }
-              >
-                {weekdays[d - 1]}
-              </button>
-            ))}
-          </div>
-          {error.hint('days')}
-        </div>
+      {challenge && (
+        <button
+          type="button"
+          className="challenge-toggle split"
+          aria-expanded={advanced}
+          aria-label="Дополнительные настройки"
+          aria-describedby="challenge-summary"
+          onClick={() => expand(!advanced)}
+        >
+          <span className="grow">
+            <strong>Дополнительные настройки</strong>
+            <small id="challenge-summary">
+              {habit ? repeatLabel(plan.days) || 'Дни не выбраны' : 'Один раз'} ·{' '}
+              {fixed ? 'Общие даты' : 'Свой старт'} · +{plan.points}
+              {!advanced && plan.date && (fixed || plan.date !== date || plan.time) && (
+                <>
+                  <br />
+                  {formatPlanDate(plan.date, date)}
+                  {habit && deadline ? ' – ' + formatPlanDate(deadline, date) : ''} {plan.time}
+                </>
+              )}
+              {penalty && (
+                <>
+                  <br />
+                  За пропуск −1 шаг
+                </>
+              )}
+            </small>
+          </span>
+          <ChevronDown size={18} />
+        </button>
       )}
-      <div className="pair">
-        <label>
-          {habit ? 'Начало' : 'Срок'}
-          <input
-            type="date"
-            name="date"
-            {...error.props('date')}
-            disabled={!!item?.log.length && !habit}
-            value={plan.date}
-            min={minDate}
-            max={maxDate}
-            required
-            onChange={(e) => {
-              change({ date: e.target.value })
-              if (e.target.validity.valid) {
-                error.clear('date')
-                if (
-                  plan.days.length &&
-                  firstDay({ ...plan, date: e.target.value }, e.target.value) <= maxDate
-                )
-                  error.clear('days')
-              }
-            }}
-          />
-        </label>
-        <div>
-          <label htmlFor="time">Время</label>
-          <span className="time-field">
-            <input
-              id="time"
-              type="time"
-              name="time"
-              min="00:00"
-              step={60}
-              {...error.props('time')}
-              value={plan.time}
-              onChange={(e) => {
-                change({ time: e.target.value })
-                if (e.target.validity.valid) error.clear('time')
+      <div className="schedule-options" hidden={challenge && !advanced}>
+        {challenge && (
+          <>
+            {kindTabs}
+            <Tabs
+              labels={{ personal: 'Свой старт', fixed: 'Общие даты' }}
+              value={fixed ? 'fixed' : 'personal'}
+              select={(mode) => {
+                setFixed(mode === 'fixed')
+                error.clear('end', 'date')
               }}
             />
-            {!plan.time && <span aria-hidden="true">Не задано</span>}
-          </span>
+            <small>
+              {fixed
+                ? habit
+                  ? 'Период один для всех. Вступить можно, пока хватает дней на цель.'
+                  : 'У всех одна дата. После неё вступить нельзя.'
+                : 'Если дата уже прошла, каждый начнёт в день вступления или в ближайший день по расписанию.'}
+            </small>
+          </>
+        )}
+        {habit && (
+          <div>
+            <div className="split">
+              <span className="label" id="days-label">
+                Дни недели
+              </span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => change({ days: plan.days.length === 7 ? [] : daily })}
+              >
+                {plan.days.length === 7 ? 'Снять выбор' : 'Каждый день'}
+              </button>
+            </div>
+            <div className="picker" role="group" aria-labelledby="days-label" {...error.props('days')}>
+              {daily.map((d) => (
+                <button
+                  type="button"
+                  key={d}
+                  aria-pressed={plan.days.includes(d)}
+                  onClick={() =>
+                    change({
+                      days: plan.days.includes(d)
+                        ? plan.days.filter((i) => i !== d)
+                        : [...plan.days, d].sort(),
+                    })
+                  }
+                >
+                  {weekdays[d - 1]}
+                </button>
+              ))}
+            </div>
+            {error.hint('days')}
+          </div>
+        )}
+        <div className="pair">
+          <label>
+            {habit ? 'Начало' : 'Срок'}
+            <input
+              type="date"
+              name="date"
+              {...error.props('date')}
+              disabled={!!item?.log.length && !habit}
+              value={plan.date}
+              min={minDate}
+              max={maxDate}
+              required
+              onChange={(e) => {
+                change({ date: e.target.value })
+                if (e.target.validity.valid) {
+                  error.clear('date')
+                  if (
+                    plan.days.length &&
+                    firstDay({ ...plan, date: e.target.value }, e.target.value) <= maxDate
+                  )
+                    error.clear('days')
+                }
+              }}
+            />
+          </label>
+          <div>
+            <label htmlFor="time">Время</label>
+            <span className="time-field">
+              <input
+                id="time"
+                type="time"
+                name="time"
+                min="00:00"
+                step={60}
+                {...error.props('time')}
+                value={plan.time}
+                onChange={(e) => {
+                  change({ time: e.target.value })
+                  if (e.target.validity.valid) error.clear('time')
+                }}
+              />
+              {!plan.time && <span aria-hidden="true">Не задано</span>}
+            </span>
+          </div>
         </div>
+        {error.hint('date', 'time')}
+        {challenge && fixed && habit && (
+          <>
+            <label>
+              Последний день включительно
+              <input
+                type="date"
+                name="end"
+                min={plan.date || minDate}
+                max={maxDate}
+                {...error.props('end')}
+                value={deadline}
+                required
+                onChange={(e) => {
+                  setEnd(e.target.value)
+                  error.clear('end')
+                }}
+              />
+            </label>
+            {error.hint('end')}
+          </>
+        )}
+        {challenge && habit && goal > 1 && (
+          <div>
+            <label>
+              При пропуске
+              <select
+                value={penalty ? 'stepBack' : 'keep'}
+                onChange={(e) => setStepBack(e.target.value === 'stepBack')}
+              >
+                <option value="keep">Сохранить шаги</option>
+                <option value="stepBack">Снять один шаг к цели</option>
+              </select>
+            </label>
+            {penalty && (
+              <small className="miss-help">
+                После полуночи −1 шаг за пропущенный день по расписанию. Личные очки сохранятся.
+              </small>
+            )}
+          </div>
+        )}
       </div>
-      {error.hint('date', 'time')}
       {idea && (
         <button
           type="button"
@@ -316,6 +447,7 @@ export function Editor(props: EditorProps) {
                   value={target}
                   onChange={(e) => {
                     setTarget(e.target.value)
+                    error.clear('end')
                     if (e.target.validity.valid) error.clear('target')
                   }}
                 />
@@ -323,7 +455,7 @@ export function Editor(props: EditorProps) {
             )}
           </div>
           {error.hint('target')}
-          <div>
+          <div hidden={challenge && !advanced}>
             <span className="label">Сложность</span>
             <div className="picker difficulty">
               {([3, 6, 9] as const).map((points, k) => (

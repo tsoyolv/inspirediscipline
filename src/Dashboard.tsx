@@ -13,6 +13,8 @@ import {
 import {
   entryOn,
   finished,
+  goalProgress,
+  periodEnded,
   maxDate,
   minDate,
   overdue,
@@ -163,7 +165,9 @@ function Week({
 }
 
 function Active({ state, open, more }: Pick<Actions, 'state' | 'open'> & { more: () => void }) {
-  const active = state.items.filter((i) => i.challenge && !i.archived && !finished(i))
+  const active = state.items.filter(
+    (i) => i.challenge && !i.archived && !finished(i) && !periodEnded(i, state.today),
+  )
   return (
     <section className="card active">
       <div className="split">
@@ -172,20 +176,26 @@ function Active({ state, open, more }: Pick<Actions, 'state' | 'open'> & { more:
           <ArrowRight size={19} />
         </button>
       </div>
-      {active.slice(0, 2).map((i) => (
-        <button className="compact" key={i.id} onClick={() => open(i)}>
-          <Icon name={i.icon} />
-          <div className="grow">
-            <strong>{i.title}</strong>
-            <span className="meta">
-              {i.kind === 'task'
-                ? 'Задача · ' + formatPlanDate(i.date, state.today)
-                : 'Выполнено ' + i.log.length + ' из ' + i.target}
-            </span>
-            <Bar n={i.log.length} total={i.target} />
-          </div>
-        </button>
-      ))}
+      {active.slice(0, 2).map((i) => {
+        const progress = goalProgress(i, state.today, state.today)
+        return (
+          <button className="compact" key={i.id} onClick={() => open(i)}>
+            <Icon name={i.icon} />
+            <div className="grow">
+              <strong>{i.title}</strong>
+              <span className="meta">
+                {i.kind === 'task'
+                  ? 'Задача · ' + formatPlanDate(i.date, state.today)
+                  : (i.rules?.onMiss === 'stepBack' ? 'Шаги к цели · ' : 'Выполнено ') +
+                    progress +
+                    ' из ' +
+                    i.target}
+              </span>
+              <Bar n={progress} total={i.target} />
+            </div>
+          </button>
+        )
+      })}
       {!active.length && (
         <button className="secondary" onClick={more}>
           <Trophy size={18} />
