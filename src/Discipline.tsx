@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CalendarCheck,
   ChevronRight,
@@ -132,7 +132,7 @@ function Participation({
 type BoardActions = {
   scope: Scope
   select: (scope: Scope) => void
-  visit: (id: Account) => void
+  visit: (id: Account, source: HTMLButtonElement) => void
   challenges: () => void
 }
 
@@ -208,7 +208,8 @@ function Board({
                   className="left rank-row"
                   disabled={busy}
                   data-self={row.id === data.me.id}
-                  onClick={() => visit(row.id)}
+                  id={'rank-' + row.id}
+                  onClick={(event) => visit(row.id, event.currentTarget)}
                 >
                   <span className="rank-number" aria-label={'Место ' + row.place}>
                     {row.place}
@@ -328,6 +329,7 @@ function Influence({
 }
 
 export function DisciplineView({
+  ready,
   space,
   token,
   today,
@@ -337,6 +339,7 @@ export function DisciplineView({
   mine,
   ...board
 }: BoardActions & {
+  ready?: () => void
   space: Account
   token?: string
   today: string
@@ -346,6 +349,9 @@ export function DisciplineView({
   mine: () => void
 }) {
   const [data, setData] = useState<Discipline>()
+  useLayoutEffect(() => {
+    if (data) ready?.()
+  }, [data, ready])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)

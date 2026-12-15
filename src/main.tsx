@@ -51,11 +51,14 @@ import {
   focusMarkControl,
   formatDay,
   formatPlanDate,
+  rememberPlace,
   rememberListFocus,
+  restorePlace,
   reveal,
   Sheet,
   Tabs,
   visibleRow,
+  type BrowsePlace,
   type Highlight,
 } from './ui.js'
 import { local, openChannel, ownerSpace, rememberSpace, watchForeground } from './session.js'
@@ -93,7 +96,7 @@ type Modal =
   | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean; idea?: Idea }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'publishPublic'; draft: LocalChallenge; request: string }
-  | { type: 'publicDetails'; challenge: string }
+  | { type: 'publicDetails'; challenge: string; place: BrowsePlace }
   | { type: 'chooseResult'; date?: string }
   | {
       type: 'thanks'
@@ -161,7 +164,8 @@ function App({
   const [basePage, setPage] = useState<Page>('day')
   const [progress, setProgress] = useState<keyof typeof progressTabs>('personal')
   const [scope, setScope] = useState<Scope>('friends')
-  const [visits, setVisits] = useState<{ id: Account; from?: Modal }[]>([])
+  const [visits, setVisits] = useState<{ id: Account; from?: Modal; place: BrowsePlace }[]>([])
+  const returning = useRef<BrowsePlace>(undefined)
   const visit = visits.at(-1)
   const page = visit ? 'community' : basePage
   const [board, setBoard] = useState<CatalogFilter>()
@@ -207,6 +211,7 @@ function App({
     showModal(next)
   }
   function navigate(next: Page) {
+    returning.current = undefined
     setError(undefined)
     setToast(undefined)
     if (page !== next) setFilter('all')
@@ -223,20 +228,34 @@ function App({
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
   }
-  function visitProfile(id?: Account) {
+  function visitProfile(id?: Account, source?: HTMLButtonElement) {
     if (updating.current) return
     setToast(undefined)
     if (id) {
       setModal(undefined)
-      if (id === visit?.id) return
-      setVisits([...visits, { id, from: modal }])
+      if (id === visit?.id) {
+        returning.current = modal?.type === 'publicDetails' ? modal.place : undefined
+        return
+      }
+      returning.current = undefined
+      setVisits([...visits, { id, from: modal, place: rememberPlace(source) }])
     } else {
+      returning.current = visit?.place
       setVisits(visits.slice(0, -1))
       setModal(visit?.from)
     }
     load()
     window.scrollTo({ top: 0 })
   }
+  function resumeBrowsing() {
+    const place = returning.current
+    returning.current = undefined
+    restorePlace(place)
+  }
+  // Community and ranking load separately. Wait until their rows have rendered.
+  useLayoutEffect(() => {
+    if (modal || (page !== 'community' && page !== 'stats')) resumeBrowsing()
+  }, [modal, visits, page])
   function selectDay(next: string, rowId?: string) {
     // Keep the new day's heading visible when the requested task fits on the first screen.
     if (rowId) window.scrollTo({ top: 0 })
@@ -680,7 +699,10 @@ function App({
     </div>
   )
   const saveFailure = error?.save && alert
-  const close = () => setModal(undefined)
+  const close = () => {
+    if (modal?.type === 'publicDetails') returning.current = modal.place
+    setModal(undefined)
+  }
   const results = state.space === 'demo' ? [] : state.items.filter(canShareResult)
   const forDate = (day?: string) => (day ? results.filter((i) => entryOn(i, day)) : results)
   const previewResult = (snapshot: Item, from?: Extract<Modal, { type: 'chooseResult' }>) =>
@@ -691,7 +713,8 @@ function App({
     return () =>
       choices.length === 1 ? previewResult(choices[0]) : setModal({ type: 'chooseResult', date: day })
   }
-  const showChallenge = (challenge: string) => setModal({ type: 'publicDetails', challenge })
+  const showChallenge = (challenge: string, source?: HTMLButtonElement) =>
+    setModal({ type: 'publicDetails', challenge, place: rememberPlace(source) })
   const openIdea = (idea: Idea) => {
     const existing = copies.get(idea.id)
     if (existing) actions.open(existing)
@@ -860,6 +883,7 @@ function App({
         )}
         {page === 'stats' && state.space !== 'demo' && progress !== 'personal' && (
           <DisciplineView
+            ready={modal ? undefined : resumeBrowsing}
             key={state.space + progress}
             space={state.space}
             token={token}
@@ -892,6 +916,8 @@ function App({
         )}
         {page === 'community' && state.space !== 'demo' && (
           <Community
+            returningTo={modal?.type === 'publicDetails' ? modal.place?.keys[0] : undefined}
+            ready={modal ? undefined : resumeBrowsing}
             key={state.space + feedVersion}
             space={state.space}
             name={state.name}

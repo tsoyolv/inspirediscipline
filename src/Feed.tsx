@@ -262,7 +262,7 @@ export function Feed({
   author?: Account
   busy: boolean
   change: (action: CommunityAction) => void
-  open: (id: Account) => void
+  open: (id: Account, source: HTMLButtonElement) => void
   habits: () => void
   share?: () => void
   people: () => void
@@ -327,7 +327,8 @@ export function Feed({
                 <button
                   className="post-author grow left"
                   aria-label={'Профиль · ' + authorName}
-                  onClick={() => open(post.author)}
+                  id={'post-' + post.id}
+                  onClick={(event) => open(post.author, event.currentTarget)}
                 >
                   {heading}
                 </button>

@@ -1,7 +1,7 @@
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import assert from 'node:assert/strict'
-import type { Browser, Page } from 'playwright-core'
+import type { Browser, Locator, Page } from 'playwright-core'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { day, participant, plan } from './discipline-fixture.js'
@@ -31,6 +31,20 @@ export async function checkDiscovery(browser: Browser, snap: (p: Page, name: str
     const board = region('Общие челленджи')
     const search = p.getByLabel('Найти челлендж')
     const article = (name: string) => p.getByRole('article', { name, exact: true })
+    const center = async (control: Locator) => {
+      await control.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      assert.ok(await p.evaluate(() => scrollY > 600))
+      return (await control.boundingBox())!.y
+    }
+    const restored = async (control: Locator, top: number) => {
+      await control.waitFor()
+      assert.ok(
+        await control.evaluate((el) => el === document.activeElement),
+        'Lost focus after returning to ' + (await control.getAttribute('id')),
+      )
+      const current = (await control.boundingBox())!.y
+      assert.ok(Math.abs(current - top) < 4, 'Expected position ' + top + ' but got ' + current)
+    }
     const following = 'Из подписок'
     const available = 'Можно вступить'
     const active = async () => {
@@ -76,6 +90,25 @@ export async function checkDiscovery(browser: Browser, snap: (p: Page, name: str
       await shot('feed')
       const top = (await article(firstPost).boundingBox())!.y
       assert.ok(top >= 0 && top < height - 160)
+      const source = (i: number) =>
+        article(posts[i]).getByRole('button', { name: 'Профиль · ' + author })
+      const row = source(3)
+      const feedTop = await center(row)
+      await row.tap()
+      await region('Публичный профиль').waitFor()
+      if (width === 430) {
+        const post = (await writer.social()).posts.find((entry) => entry.title === posts[3])!
+        await writer.social({ type: 'withdraw', post: post.id })
+      } else {
+        const id = (await writer.act({ type: 'create', plan: { ...plan, title: 'Новая запись' } }))
+          .createdId!
+        await writer.mark(id)
+        await writer.act({ type: 'shareAchievement', id, count: 1, version: 1 })
+      }
+      await tap('Назад')
+      await restored(width === 430 ? source(2) : row, feedTop)
+      await shot('return-post')
+      await p.evaluate(() => window.scrollTo(0, 0))
       await direct.tap()
       await p.getByRole('dialog').getByText(title, { exact: true }).waitFor()
       await tap('Закрыть')
@@ -87,6 +120,24 @@ export async function checkDiscovery(browser: Browser, snap: (p: Page, name: str
       await active()
       assert.equal(await board.getByRole('article').count(), 10)
       await shot('invitations')
+      await search.fill('идея')
+      const details = article('Новая идея № 4').getByRole('button')
+      const listTop = await center(details)
+      await details.tap()
+      const openProfile = button('Профиль автора · ' + author)
+      await openProfile.tap()
+      await region('Публичный профиль').waitFor()
+      await tap('Назад')
+      await openProfile.waitFor()
+      assert.ok(await openProfile.evaluate((el) => document.activeElement === el))
+      await tap('Закрыть')
+      await restored(details, listTop)
+      await shot('return-card')
+      assert.equal(await search.inputValue(), 'идея')
+      await active()
+      await p.evaluate(() => window.scrollTo(0, 0))
+      await search.fill('')
+      await article(title).waitFor()
       if (width === 320) {
         await p.evaluate(() => {
           document.documentElement.style.fontSize = '200%'

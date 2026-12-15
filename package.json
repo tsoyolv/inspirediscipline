@@ -19,6 +19,7 @@
     "test:webkit": "npm run build:test && PLAYWRIGHT_BROWSERS_PATH=0 BROWSER=webkit node --import tsx tests/browser.ts",
     "setup:webkit": "PLAYWRIGHT_BROWSERS_PATH=0 playwright-core install webkit",
     "test:phone": "node --import tsx tests/phone.ts",
+    "check:local": "node --import tsx tests/local.ts",
     "test:acceptance": "npm run build:test && node --import tsx tests/shutdown.ts && PLAYWRIGHT_BROWSERS_PATH=0 node --import tsx tests/acceptance.ts",
     "format": "prettier --write src server shared tests index.html vite.config.ts"
   },

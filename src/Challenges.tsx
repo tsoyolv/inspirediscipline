@@ -34,7 +34,7 @@ export function Challenges({
   board?: CatalogFilter
   selectBoard: (value: CatalogFilter | undefined) => void
   preview: (draft: LocalChallenge) => void
-  show: (id: string) => void
+  show: (id: string, source: HTMLButtonElement) => void
   refresh: () => void
 }) {
   const unfinished = state.items.filter((i) => i.challenge && !i.archived && !finished(i))

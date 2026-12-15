@@ -324,6 +324,49 @@ export function focusMarkControl(control: HTMLButtonElement) {
   else if (!control.closest('.alert')) keepInView(control)
 }
 
+// Keep identifiers, never detached DOM nodes or copies of a previous feed.
+// In particular an author can have several posts with identical names.
+export function rememberPlace(control?: HTMLButtonElement) {
+  if (!control?.id) return
+  const group = control.id.split('-')[0] + '-'
+  const ids = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('button[id^="' + group + '"]'),
+    (b) => b.id,
+  )
+  const at = ids.indexOf(control.id)
+  return {
+    keys: [control.id, ids[at + 1], ids[at - 1]],
+    top: control.getBoundingClientRect().top,
+    sheet: !!control.closest('dialog'),
+  }
+}
+
+export type BrowsePlace = ReturnType<typeof rememberPlace>
+
+export function restorePlace(place: BrowsePlace) {
+  if (!place) return
+  const target =
+    place.keys
+      .map((key) => key && document.getElementById(key))
+      .find((el) => el && el.getClientRects().length > 0) ||
+    document.querySelector<HTMLElement>(
+      place.sheet
+        ? 'dialog .sheet-heading button'
+        : '.community-nav button[aria-pressed=true], .community-nav button, .challenge-browser .round, .rank-board [aria-pressed=true], .welcome-community button',
+    )
+  if (!target) return
+  const dialog = target.closest('dialog')
+  const delta = target.getBoundingClientRect().top - place.top
+  if (dialog) {
+    dialog.scrollTop += delta
+    revealField(dialog, target)
+  } else {
+    window.scrollBy(0, delta)
+    keepInView(target)
+  }
+  target.focus({ preventScroll: true })
+}
+
 // Use the rendered order, including the current filter and expanded overdue tasks.
 // The original row can survive archiving when it has a mark on the selected day.
 export function rememberListFocus(id: string, action: 'archive' | 'mark') {

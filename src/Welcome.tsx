@@ -7,9 +7,9 @@ import './welcome.css'
 export type WelcomeActions = {
   feed: () => void
   explore: () => void
-  visit: (id: Account) => void
+  visit: (id: Account, source: HTMLButtonElement) => void
   openIdea: (idea: Idea) => void
-  showChallenge: (id: string) => void
+  showChallenge: (id: string, source: HTMLButtonElement) => void
 }
 
 export function WelcomeHeader({ name }: { name: string }) {
@@ -51,7 +51,8 @@ export function WelcomeCommunity({
       {inviter && (
         <button
           className="welcome-friend left"
-          onClick={() => actions.visit(inviter.id)}
+          id={'inviter-' + inviter.id}
+          onClick={(event) => actions.visit(inviter.id, event.currentTarget)}
           aria-label={'Профиль · ' + inviter.name}
         >
           <Avatar name={inviter.name} avatar={inviter.avatar} />
@@ -96,7 +97,11 @@ export function WelcomeCommunity({
               <h3>{challenge.plan.title}</h3>
             </div>
           </div>
-          <button className="secondary" onClick={() => actions.showChallenge(challenge.id)}>
+          <button
+            className="secondary"
+            id={'suggestion-' + challenge.id}
+            onClick={(event) => actions.showChallenge(challenge.id, event.currentTarget)}
+          >
             Условия и участники <ChevronRight size={16} />
           </button>
         </article>

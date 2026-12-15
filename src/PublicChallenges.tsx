@@ -103,7 +103,7 @@ export function Conditions({
   )
 }
 
-type OpenChallenge = (id: string) => void
+type OpenChallenge = (id: string, source: HTMLButtonElement) => void
 
 export function PublicBoard({
   state,
@@ -250,7 +250,11 @@ export function PublicBoard({
                   </span>
                   {joined && <b>{joined.archived ? 'У вас в архиве' : 'Вы участвуете'}</b>}
                 </div>
-                <button className="secondary" onClick={() => show(c.id)}>
+                <button
+                  className="secondary"
+                  id={'conditions-' + c.id}
+                  onClick={(event) => show(c.id, event.currentTarget)}
+                >
                   Условия и участники
                 </button>
               </article>
@@ -267,13 +271,19 @@ export function ChallengeAnnouncements({
   show,
   title,
   browse,
+  group = 'created',
+  returningTo,
 }: {
   entries: ChallengeLink[]
   show?: OpenChallenge
   title?: string
   browse?: () => void
+  group?: 'created' | 'joined'
+  returningTo?: string
 }) {
-  const [all, expand] = useState(false)
+  const [all, expand] = useState(
+    () => entries.findIndex((entry) => group + '-' + entry.id === returningTo) >= 2,
+  )
   const visible = browse ? entries.slice(0, 1) : !all ? entries.slice(0, 2) : entries
   return (
     <section
@@ -303,7 +313,12 @@ export function ChallengeAnnouncements({
           </>
         )
         return show ? (
-          <button className="split left" key={c.id} onClick={() => show(c.id)}>
+          <button
+            className="split left"
+            key={c.id}
+            id={group + '-' + c.id}
+            onClick={(event) => show(c.id, event.currentTarget)}
+          >
             {content}
             <ChevronRight size={18} />
           </button>
@@ -367,7 +382,7 @@ export function PublicDetails({
   state: State
   act: (action: Action) => void
   open: (item: Item) => void
-  visit: (id: Account) => void
+  visit: (id: Account, source: HTMLButtonElement) => void
   close: () => void
 }) {
   const [confirm, ask] = useState(false)
@@ -406,7 +421,8 @@ export function PublicDetails({
         <button
           className="roster-author split left"
           aria-label={'Профиль автора · ' + entry.author.name}
-          onClick={() => visit(entry.author.id)}
+          id={'author-' + entry.author.id}
+          onClick={(event) => visit(entry.author.id, event.currentTarget)}
         >
           <strong className="grow">Автор · {entry.author.name}</strong>
           <ChevronRight size={17} />
@@ -419,7 +435,8 @@ export function PublicDetails({
                 <button
                   className="split left"
                   aria-label={'Профиль участника · ' + p.name}
-                  onClick={() => visit(p.id)}
+                  id={'participant-' + p.id}
+                  onClick={(event) => visit(p.id, event.currentTarget)}
                 >
                   <span className="grow">
                     {p.name}

@@ -92,6 +92,11 @@ export async function checkDiscipline(browser: Browser, snap: (p: Page, name: st
         await p.getByRole('region', { name: 'Публичный профиль' }).getByText(name).waitFor()
         await tap('Назад')
         await everyone.getByText('Катя').waitFor()
+        assert.ok(
+          await everyone
+            .getByText(name)
+            .evaluate((el) => el.closest('button') === document.activeElement),
+        )
         await score.locator('summary').tap()
         await score.getByText(/Десять отметок/).waitFor()
         await score.locator('summary').tap()

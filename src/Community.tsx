@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
 import type { Account, AvatarName, PublicChallenge } from '../shared/model.js'
 import type { CommunityAction, CommunityState, Member, PublicProfile } from '../shared/community.js'
@@ -81,13 +81,14 @@ function Person({
   open,
   busy,
   change,
-}: Changes & { person: Member; open: (id: Account) => void }) {
+}: Changes & { person: Member; open: (id: Account, source: HTMLButtonElement) => void }) {
   return (
     <article aria-label={person.name}>
       <button
         className="post-author grow left"
         aria-label={'Профиль · ' + person.name}
-        onClick={() => open(person.id)}
+        id={'person-' + person.id}
+        onClick={(event) => open(person.id, event.currentTarget)}
       >
         <Avatar name={person.name} avatar={person.avatar} />
         <span className="grow">
@@ -108,7 +109,7 @@ function People({
   open,
 }: Changes & {
   people: Member[]
-  open: (id: Account) => void
+  open: (id: Account, source: HTMLButtonElement) => void
 }) {
   const [group, setGroup] = useState<keyof typeof groups>('Все')
   const [query, setQuery] = useState('')
@@ -179,6 +180,8 @@ function People({
 
 const sections = { feed: 'Лента', people: 'Люди', mine: 'Мои записи' }
 export function Community({
+  ready,
+  returningTo,
   space,
   profile,
   visit,
@@ -199,12 +202,14 @@ export function Community({
 }: {
   space: Account
   profile?: Account
-  visit: (id?: Account) => void
+  ready?: () => void
+  returningTo?: string
+  visit: (id?: Account, source?: HTMLButtonElement) => void
   ranking: () => void
   challenges: PublicChallenge[]
   invitations: PublicChallenge[]
   browseInvitations: () => void
-  showChallenge: (id: string) => void
+  showChallenge: (id: string, source: HTMLButtonElement) => void
   refreshPlan: () => void
   share?: () => void
   ideas: Ideas
@@ -232,9 +237,13 @@ export function Community({
   const sequence = useRef(0)
   const writing = useRef(false)
 
-  function open(id?: Account) {
+  useLayoutEffect(() => {
+    if (data) ready?.()
+  }, [data, ready])
+
+  function open(id?: Account, source?: HTMLButtonElement) {
     if (busy) return
-    visit(id)
+    visit(id, source)
   }
 
   async function update(action?: CommunityAction) {
@@ -355,6 +364,7 @@ export function Community({
           {announcements.length > 0 && (
             <ChallengeAnnouncements
               key={'created-' + (profile ?? section)}
+              returningTo={returningTo}
               entries={announcements}
               title={info ? 'Созданные челленджи' : section === 'mine' ? 'Мои челленджи' : undefined}
               browse={!info && section === 'feed' ? browseInvitations : undefined}
@@ -364,6 +374,8 @@ export function Community({
           {info && info.participating.length > 0 && (
             <ChallengeAnnouncements
               key={'joined-' + profile}
+              group="joined"
+              returningTo={returningTo}
               title="Участие в челленджах"
               entries={info.participating}
               show={profile === space ? undefined : showChallenge}

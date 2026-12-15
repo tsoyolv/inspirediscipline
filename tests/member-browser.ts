@@ -106,6 +106,7 @@ export async function checkMembers(browser: Browser, snap: (p: Page, name: strin
         await tap('Назад')
         await search.waitFor()
         assert.equal(await search.inputValue(), shortId)
+        assert.ok(await profile.evaluate((el) => document.activeElement === el))
         await tap('Мой профиль')
         await tap('Выбрать аватар')
         await tap('Книга')
