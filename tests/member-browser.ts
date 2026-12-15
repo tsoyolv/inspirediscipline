@@ -59,7 +59,7 @@ export async function checkMembers(browser: Browser, snap: (p: Page, name: strin
         await p.goto(url)
         await tap('Демо')
         await tap('Открыть личный план')
-        await tap('Сообщество')
+        await tap('Лента сообщества')
         await tap('Люди')
         const search = p.getByLabel('Найти человека')
         const profile = button('Профиль · ' + name)

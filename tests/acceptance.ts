@@ -249,7 +249,7 @@ async function verify(
 async function checkConnections(phones: Page[], owners: string[], returning: boolean) {
   for (const [i, phone] of phones.entries()) {
     const other = people[1 - i]
-    await tap(phone, 'Сообщество')
+    await tap(phone, 'Лента сообщества')
     await tap(phone, 'Люди')
     const list = phone.getByRole('region', { name: 'Люди' })
     await list.getByText('Владелец Mac').waitFor()
@@ -468,7 +468,7 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     const impact = writer.getByRole('region', { name: 'Моё влияние' })
     await impact.waitFor()
     assert.deepEqual(await impact.locator('.impact-stat b').allTextContents(), ['1', '1', '1'])
-    await tap(writer, 'Сообщество')
+    await tap(writer, 'Лента сообщества')
     await tap(writer, 'Мои записи')
     await result.waitFor()
     await tap(writer, 'Как меня видят')
@@ -482,7 +482,7 @@ async function checkSharing([writer, reader]: Page[], returning: boolean) {
     await writer.screenshot({ path: 'test-results/acceptance-self-profile.png', fullPage: true })
     await tap(writer, 'Назад')
     await result.waitFor()
-    await tap(reader, 'Сообщество')
+    await tap(reader, 'Лента сообщества')
     await tap(reader, 'Люди')
     await tap(reader, 'Профиль · ' + name)
     await post(reader).waitFor()
@@ -570,7 +570,7 @@ async function checkPublicChallenges([writer, reader]: Page[], returning: boolea
     for (const filter of ['Из подписок', 'Можно вступить']) {
       assert.equal(await button(reader, filter).getAttribute('aria-pressed'), 'true')
     }
-    await tap(reader, 'Сообщество')
+    await tap(reader, 'Лента сообщества')
     await reader
       .getByRole('region', { name: 'Приглашения в челленджи' })
       .getByRole('button', { name: new RegExp(publicTitle) })
@@ -904,9 +904,17 @@ async function checkWalkthrough(
     await click('Мои записи')
     await click('Обновить сообщество')
     await post.getByText('По вашему примеру начал 1 человек').waitFor()
-    await tap(phone, 'Сообщество')
+    await phone.reload()
+    await phone.getByRole('checkbox', { name: copy, checked: true }).waitFor()
+    const feed = button(phone, 'Лента сообщества')
+    assert.equal((await feed.innerText()).trim(), 'Лента')
+    await snapshot(phone, 'feed-entry')
+    await feed.tap()
+    await button(phone, 'Браво').waitFor()
+    assert.equal(await button(phone, 'Лента').getAttribute('aria-pressed'), 'true')
     await tap(phone, 'Браво')
     await phone.getByRole('button', { name: 'Браво', pressed: true }).waitFor()
+    await snapshot(phone, 'feed-reaction')
     await click('Обновить сообщество')
     await post.getByLabel('Браво 1').waitFor()
     await snapshot(mac, 'support')

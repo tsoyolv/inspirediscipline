@@ -1,9 +1,21 @@
 .community-open {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 24px;
+  font-size: 0.875rem;
+  font-weight: 750;
   background: var(--mint);
-  color: var(--primary);
+  color: #116951;
+}
+/* A narrow Mac window also has the QR button next to the profile. */
+@media (min-width: 366px) and (max-width: 419px) {
+  .community-open:has(+ .round) svg {
+    display: none;
+  }
 }
 .community-people {
   container-type: inline-size;

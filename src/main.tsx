@@ -621,6 +621,7 @@ function App({
   const level = summary(state.items).level
   const selected = date === state.today
   const day = page === 'day'
+  const demoFeed = socialDemo && day && state.space !== 'demo'
   const profile = (
     <button className="profile" aria-label="Мой профиль" onClick={() => setModal({ type: 'profile' })}>
       {state.space === 'demo' ? (
@@ -809,14 +810,14 @@ function App({
             )}
           </div>
           <div className="mobile-only mobile-profile">
-            {state.space !== 'demo' && page !== 'community' && (
+            {state.space !== 'demo' && page !== 'community' && !demoFeed && (
               <button
                 className="community-open"
-                aria-label="Сообщество"
-                title="Сообщество"
+                aria-label="Лента сообщества"
                 onClick={() => navigate('community')}
               >
-                <UsersRound size={21} />
+                <UsersRound size={18} aria-hidden="true" />
+                Лента
               </button>
             )}
             {local && (
@@ -835,7 +836,7 @@ function App({
             {page === 'challenges' ? 'Создать челлендж' : 'Добавить'}
           </button>
         </header>
-        {socialDemo && day && state.space !== 'demo' && (
+        {demoFeed && (
           <div className="demo-community">
             <span>
               Демо · <bdi>{state.name}</bdi>

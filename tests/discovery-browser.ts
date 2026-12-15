@@ -80,7 +80,14 @@ export async function checkDiscovery(browser: Browser, snap: (p: Page, name: str
       await p.goto('http://127.0.0.1:' + (server.address() as AddressInfo).port)
       await tap('Демо')
       await tap('Открыть личный план')
-      await tap('Сообщество')
+      const feed = button('Лента сообщества')
+      assert.equal((await feed.innerText()).trim(), 'Лента')
+      const entry = (await feed.boundingBox())!
+      const heading = (await p.getByRole('heading', { name: 'Сегодня', exact: true }).boundingBox())!
+      assert.ok(entry.height >= 44 && entry.width >= 44)
+      assert.ok(entry.y < heading.y + heading.height && entry.x >= heading.x + heading.width)
+      await feed.tap()
+      assert.equal(await button('Лента').getAttribute('aria-pressed'), 'true')
       await article(firstPost).waitFor()
       await button('Все приглашения · 10').waitFor()
       assert.equal(await p.getByRole('article').count(), 10)
@@ -187,12 +194,12 @@ export async function checkDiscovery(browser: Browser, snap: (p: Page, name: str
         await button('Отписаться').waitFor()
         await tap('Назад')
         await tap('Закрыть')
-        await tap('Сообщество')
+        await tap('Лента сообщества')
         await button('Все приглашения · 10').waitFor()
       } else if (width === 430) {
         await tap('Вступить и добавить в план')
         await p.getByRole('checkbox', { name: title, exact: true }).waitFor()
-        await tap('Сообщество')
+        await tap('Лента сообщества')
         await button('Все приглашения · 9').waitFor()
         assert.equal(await direct.count(), 0)
       } else {
@@ -202,7 +209,7 @@ export async function checkDiscovery(browser: Browser, snap: (p: Page, name: str
         await board.getByText('Ничего не нашли').waitFor()
         await shot('removed')
         await tap('Сбросить поиск')
-        await tap('Сообщество')
+        await tap('Лента сообщества')
         await button('Все приглашения · 9').waitFor()
         assert.equal(await direct.count(), 0)
       }

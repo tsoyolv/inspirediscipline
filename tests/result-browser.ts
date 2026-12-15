@@ -177,7 +177,7 @@ export async function checkResults(browser: Browser, snap: (p: Page, name: strin
         await preview.getByText(other, { exact: true }).waitFor()
         await tap(cancel)
       }
-      await tap('Сообщество')
+      await tap('Лента сообщества')
       await tap('Мои записи')
       await tap('Убрать')
       await tap('Убрать запись')

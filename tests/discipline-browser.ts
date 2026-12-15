@@ -116,7 +116,7 @@ export async function checkDiscipline(browser: Browser, snap: (p: Page, name: st
         await snap(p, 'impact-' + width)
         await tap('Мои привычки')
         assert.equal(await button('Привычки').getAttribute('aria-pressed'), 'true')
-        await tap('Сообщество')
+        await tap('Лента сообщества')
         await tap('Люди')
         await tap('Рейтинг дисциплины')
         await friends.getByText('Катя').waitFor()
