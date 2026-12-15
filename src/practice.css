@@ -139,6 +139,40 @@
   font-size: 0.875rem;
   font-weight: 580;
 }
+.habit-link,
+.habit-progress.reached {
+  background: var(--mint);
+}
+.habit-link small,
+.habit-link .milestone-icon,
+.habit-progress.reached small,
+.habit-progress b {
+  color: #11624e;
+}
+.habit-progress {
+  overflow-wrap: anywhere;
+}
+.habit-progress.reached {
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+.habit-progress .split {
+  flex-wrap: wrap;
+}
+.habit-progress small {
+  display: block;
+  margin-top: 6px;
+}
+.habit-progress small:first-child {
+  margin: 0 0 4px;
+}
+.habit-progress svg {
+  vertical-align: -0.2em;
+}
+#share-latest {
+  text-align: center;
+  margin-bottom: -12px;
+}
 .milestones details {
   border-top: 1px solid var(--line);
   padding-top: 6px;

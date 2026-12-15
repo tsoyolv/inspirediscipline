@@ -24,6 +24,14 @@ export function personalRecord(item: Item, through: string, today: string) {
   return record
 }
 
+// A routine continues after its first milestone. A corrected log can move
+// the date of the milestone, even if the total still exceeds the threshold.
+export function habitMilestone(item: Item, through: string) {
+  if (item.kind !== 'habit' || item.challenge) return
+  const date = item.log[item.target - 1]?.date
+  return date && date <= through ? date : undefined
+}
+
 // Derived solely from the signed-in person's history. Replaying a write,
 // correcting an old date or changing the schedule needs no stored badge state.
 export function practiceSummary(items: Item[], today: string) {
@@ -32,10 +40,13 @@ export function practiceSummary(items: Item[], today: string) {
   let current = 0
   let challenges = 0
   let record: RecordRun | undefined
+  let latestHabit: { item: Item; date: string } | undefined
   let resume: Item | undefined
   let returned: Item | undefined
   for (const item of items) {
     if (item.kind === 'task' && !item.challenge) continue
+    const date = habitMilestone(item, today)
+    if (date && (!latestHabit || date > latestHabit.date)) latestHabit = { item, date }
     for (const mark of item.log) {
       if (mark.date > today) break
       days.add(mark.date)
@@ -57,5 +68,5 @@ export function practiceSummary(items: Item[], today: string) {
       record = better(record, item, run)
     }
   }
-  return { days, current, record, challenges, returns, resume, returned }
+  return { days, current, record, latestHabit, challenges, returns, resume, returned }
 }

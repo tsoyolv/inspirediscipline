@@ -21,6 +21,7 @@ import { checkSupport } from './support-browser.js'
 import { checkReactions } from './reactions-browser.js'
 import { checkWithdrawal } from './withdrawal-browser.js'
 import { checkPractice } from './practice-browser.js'
+import { checkHabitMilestone } from './milestone-browser.js'
 import { checkDiscipline } from './discipline-browser.js'
 import { checkSignOut } from './signout-browser.js'
 import { checkMobile } from './mobile-browser.js'
@@ -70,6 +71,7 @@ try {
   await checkStages(browser, snap)
   await checkDiscipline(browser, snap)
   await checkPractice(browser, snap)
+  await checkHabitMilestone(browser, snap)
   await checkMembers(browser, snap)
   await checkFriends(browser, snap)
   await checkSupport(browser, snap)

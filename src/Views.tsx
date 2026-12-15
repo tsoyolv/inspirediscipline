@@ -24,7 +24,6 @@ import {
   nextPlanned,
   nextStage,
   periodEnded,
-  progressThrough,
   scheduleAt,
   scheduled,
   shift,
@@ -40,6 +39,7 @@ import {
 import {
   Avatar,
   Bar,
+  completionText,
   formatDay,
   formatPlanDate,
   Icon,
@@ -54,7 +54,7 @@ import { requestId } from './api.js'
 import { shortId } from './session.js'
 import { StartSharing } from './Feed.js'
 import { personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
-import { Milestones, Practice, type ProgressActions } from './Practice.js'
+import { HabitProgress, Milestones, Practice, type ProgressActions } from './Practice.js'
 import { StageList } from './Stages.js'
 import { ThankAuthor } from './Gratitude.js'
 
@@ -105,9 +105,9 @@ export function Details({
   const from = date > today ? today : date
   const record = habit && personalRecord(item, from, today)
   const returning = date === today ? returnStatus(item, today) : undefined
-  const progress = goalProgress(item, from, today)
-  const completed = progressThrough(item, from)
-  const earned = completed * item.points
+  const progress = item.challenge ? goalProgress(item, from, today) : 0
+  const { count: completed, total: earned } = summary([item], from)
+  const laterMarks = completed < item.log.length
   const days = Array.from({ length: 14 }, (_, k) => shift(from, k - 13))
   return (
     <div className="stack">
@@ -176,33 +176,37 @@ export function Details({
       )}
       {habit && (
         <>
-          <div>
-            <div className="split">
-              <strong>
-                {stages && from < today
-                  ? 'Выполнено к этой дате'
-                  : progress >= item.target
-                    ? 'Цель достигнута'
-                    : item.rules?.onMiss === 'stepBack'
-                      ? 'Шаги к цели'
-                      : 'Выполнено'}
-              </strong>
-              <b>
-                {progress} из {item.target}
-              </b>
+          {!item.challenge ? (
+            <HabitProgress item={item} through={from} today={today} count={completed} total={earned} />
+          ) : (
+            <div>
+              <div className="split">
+                <strong>
+                  {stages && from < today
+                    ? 'Выполнено к этой дате'
+                    : progress >= item.target
+                      ? 'Цель достигнута'
+                      : item.rules?.onMiss === 'stepBack'
+                        ? 'Шаги к цели'
+                        : 'Выполнено'}
+                </strong>
+                <b>
+                  {progress} из {item.target}
+                </b>
+              </div>
+              <Bar n={progress} total={item.target} />
+              {item.rules?.onMiss === 'stepBack' && (
+                <small className="miss-help">
+                  {completed > 0 && (
+                    <b>
+                      Отметок · {completed} · +{earned} {pointLabel(earned)}
+                    </b>
+                  )}
+                  За пропуск −1 шаг, минимум 0. Личные очки сохраняются.
+                </small>
+              )}
             </div>
-            <Bar n={progress} total={item.target} />
-            {item.rules?.onMiss === 'stepBack' && (
-              <small className="miss-help">
-                {completed > 0 && (
-                  <b>
-                    Отметок · {completed} · +{earned} {pointLabel(earned)}
-                  </b>
-                )}
-                За пропуск −1 шаг, минимум 0. Личные очки сохраняются.
-              </small>
-            )}
-          </div>
+          )}
           <div>
             <div className="split">
               <strong>История</strong>
@@ -294,12 +298,28 @@ export function Details({
       )}
       {item.gratitude && <ThankAuthor result={item.gratitude} busy={busy} review={thank} />}
       {state.space !== 'demo' && canShareResult(item) && (
-        <button className="text-button" disabled={busy} onClick={share}>
-          <Send size={17} /> Поделиться достижением
-        </button>
+        <>
+          {laterMarks && (
+            <small id="share-latest">
+              В предпросмотре будет итог на сегодня · {completionText(item.log.length)}
+            </small>
+          )}
+          <button
+            className="text-button"
+            disabled={busy}
+            onClick={share}
+            aria-describedby={laterMarks ? 'share-latest' : undefined}
+          >
+            <Send size={17} /> Поделиться достижением
+          </button>
+        </>
       )}
       {item.publishedResult && (
-        <small>Запись с этим числом выполнений уже есть в разделе «Мои записи».</small>
+        <small>
+          {laterMarks
+            ? 'В «Моих записях» уже есть итог на сегодня · ' + completionText(item.log.length)
+            : 'Запись с этим числом выполнений уже есть в разделе «Мои записи».'}
+        </small>
       )}
       {item.sharedChallenge && (
         <div className="participation">

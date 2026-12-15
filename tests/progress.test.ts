@@ -18,7 +18,7 @@ import {
   type Item,
   type Plan,
 } from '../shared/model.js'
-import { personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
+import { habitMilestone, personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
 
 // Monday, with a year boundary in the first week.
 const day = (n: number) => shift('2026-12-28', n)
@@ -70,6 +70,43 @@ test('Ближайший план пропускает архив, старые 
   assert.equal(nextPlanned([sample([], { days: [1] })], maxDate), undefined)
   const regular = sample([0], { target: 1 })
   assert.equal(nextPlanned([regular], day(3))?.date, day(3))
+})
+
+test('Рубеж привычки определяется отметками, а опыт на выбранную дату сохраняет прежнюю сложность', () => {
+  const early = Array.from({ length: 20 }, (_, n) => n)
+  const item = sample([...early, 25, 30], { points: 9 })
+  item.log[21].points = 9
+  assert.equal(habitMilestone(item, day(24)), undefined)
+  assert.equal(habitMilestone(item, day(25)), day(25))
+  assert.equal(habitMilestone(item, day(30)), day(25))
+  assert.equal(summary([item], day(24)).total, 60)
+  assert.equal(summary([item], day(25)).total, 63)
+  assert.equal(summary([item], day(30)).total, 72)
+  assert.equal(practiceSummary([item], day(30)).current, 1)
+  item.log.splice(3, 1)
+  assert.equal(habitMilestone(item, day(30)), day(30))
+  assert.equal(summary([item], day(30)).total, 69)
+  item.log.pop()
+  assert.equal(practiceSummary([item], day(30)).latestHabit, undefined)
+})
+
+test('Из достигших рубежа привычек видна самая недавняя, включая архив. Цель челленджа считается отдельно', () => {
+  const dates = Array.from({ length: 21 }, (_, n) => n)
+  const early = sample(dates)
+  const later = sample(
+    dates.map((n) => n + 1),
+    { id: 'later', archived: true },
+  )
+  const task = sample([22], { kind: 'task', target: 1, days: [] })
+  const challenge = sample(
+    dates.map((n) => n + 3),
+    { id: 'challenge', challenge: 'reading' },
+  )
+  assert.equal(practiceSummary([later, early], day(20)).latestHabit?.item, early)
+  const current = practiceSummary([later, early, task, challenge], day(23))
+  assert.deepEqual(current.latestHabit, { item: later, date: day(21) })
+  assert.equal(current.challenges, 1)
+  assert.equal(practiceSummary([task, challenge], day(23)).latestHabit, undefined)
 })
 
 test('Несколько дел за день дают один день практики. Разовая задача добавляет только опыт', () => {

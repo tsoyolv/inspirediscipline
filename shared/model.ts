@@ -439,12 +439,13 @@ export function* habitSeries(item: Item, date: string, today = date) {
 export function streak(item: Item, date: string, today = date) {
   return habitSeries(item, date, today).next().value?.count ?? 0
 }
-export function summary(items: Item[]) {
+export function summary(items: Item[], through?: string) {
   const scores = { health: 0, learning: 0, work: 0, people: 0 }
   let total = 0,
     count = 0
   for (const item of items) {
     for (const e of item.log) {
+      if (through && e.date > through) break
       scores[e.area] += e.points
       total += e.points
       count++

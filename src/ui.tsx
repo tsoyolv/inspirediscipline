@@ -550,7 +550,13 @@ export function ItemRow({
                   {item.kind === 'task' ? formatPlanDate(item.date, today) : repeatLabel(item.days)}
                 </span>
                 <span>
-                  {item.archived ? 'В архиве' : finished(item) ? 'Цель достигнута' : areas[item.area]}
+                  {item.archived
+                    ? 'В архиве'
+                    : !finished(item)
+                      ? areas[item.area]
+                      : item.kind === 'habit' && !item.challenge
+                        ? completionText(item.log.length)
+                        : 'Цель достигнута'}
                 </span>
               </>
             )}
