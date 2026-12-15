@@ -10,7 +10,7 @@ import { chromium, webkit, type Browser, type Page, type Route } from 'playwrigh
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
 import { phoneAddresses } from '../server/network.js'
-import { istanbulDate } from '../shared/model.js'
+import { istanbulDate, shift } from '../shared/model.js'
 
 const people = [
   {
@@ -47,19 +47,20 @@ async function listen(server: Server, address: string, previous?: string) {
 async function start(
   dir: string,
   address: string,
-  day: string,
+  day: string | (() => string),
   previous?: { origin: string; local: string },
 ) {
   const db = await connect(dir)
   const links: string[] = []
-  const desktop = createApp(db, { links }, () => day, 'test-results/web')
-  const mobile = createApp(db, { phone: { address } }, () => day, 'test-results/web')
+  const today = typeof day === 'string' ? () => day : day
+  const desktop = createApp(db, { links }, today, 'test-results/web')
+  const mobile = createApp(db, { phone: { address } }, today, 'test-results/web')
   async function close() {
     await Promise.all([desktop.stop(), mobile.stop()])
     await db.close()
   }
   try {
-    await initialize(db, day)
+    await initialize(db, today())
     const origin = await listen(mobile, address, previous?.origin)
     links.push(origin)
     const local = await listen(desktop, '127.0.0.1', previous?.local)
@@ -828,6 +829,153 @@ async function loseMarkResponse(p: Page, person: Person) {
   assert.equal(delta, 6)
 }
 
+// Rehearse the short two-person README route with a clean owner account. A
+// separate database keeps this entirely independent of the restart scenarios.
+async function checkWalkthrough(
+  macBrowser: Browser,
+  phoneBrowser: Browser,
+  address: string,
+  day: string,
+) {
+  let today = day
+  const server = await start('memory://', address, () => today)
+  const { local, origin } = server
+  const mac = await macBrowser.newPage({ viewport: { width: 1280, height: 840 }, deviceScaleFactor: 2 })
+  const phone = await phoneBrowser.newPage({
+    viewport: { width: 375, height: 667 },
+    isMobile: true,
+    hasTouch: true,
+    locale: 'ru-RU',
+  })
+  const habit = 'Читать 10 минут'
+  const copy = 'Читать одну страницу'
+  const challenge = 'Семь вечеров с книгой'
+  const click = (name: string) => button(mac, name).click()
+  const post = mac.getByRole('article', { name: habit, exact: true })
+  const card = mac.getByRole('article', { name: challenge, exact: true })
+  const snapshot = async (p: Page, step: string) => {
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await p.screenshot({ path: 'test-results/walkthrough-' + step + '.png', scale: 'css' })
+  }
+  for (const p of [mac, phone]) {
+    p.setDefaultTimeout(7500)
+    p.on('pageerror', (e) => errors.push(e.name))
+  }
+  try {
+    await mac.goto(local)
+    await click('Мой профиль')
+    await click('Открыть личный план')
+    await mac.getByText('Пока нет дел').waitFor()
+    await click('Добавить')
+    await mac.getByLabel('Название').fill(habit)
+    await click('Выбрать значок')
+    await click('Книга')
+    await mac.getByLabel('Сфера жизни').selectOption({ label: 'Развитие' })
+    await click('Создать привычку')
+    await mac.getByRole('checkbox', { name: habit, checked: false }).click()
+    await click('Поделиться…')
+    await mac.getByRole('dialog').getByText(habit, { exact: true }).waitFor()
+    await click('Опубликовать для всех')
+    await post.waitFor()
+    await click('Открыть на телефоне')
+    const guest = await invite(mac, origin, people[0])
+    await scan(phone, guest.link)
+    await mac.locator('.qr svg').waitFor({ state: 'hidden' })
+    await click('Закрыть')
+    const welcome = phone.getByRole('region', { name: 'Начать вместе' })
+    await welcome.getByText('Владелец Mac · Вы уже друзья').waitFor()
+    await welcome.getByText(habit, { exact: true }).waitFor()
+    await button(phone, 'Хочу так же').scrollIntoViewIfNeeded()
+    await snapshot(phone, 'example')
+    await tap(phone, 'Хочу так же')
+    assert.equal(await phone.getByLabel('Название').inputValue(), habit)
+    await phone.getByLabel('Название').fill(copy)
+    await phone.getByRole('button', { name: /Сфера и сложность/ }).tap()
+    await phone.getByLabel('Сфера жизни').selectOption({ label: 'Развитие' })
+    await phone.getByRole('button', { name: /Сфера и сложность/ }).tap()
+    const consent = phone.getByRole('checkbox', { name: 'Учесть мой старт у автора' })
+    assert.equal(await consent.isChecked(), false)
+    await consent.tap()
+    await snapshot(phone, 'copy')
+    await tap(phone, 'Создать привычку')
+    await phone.getByRole('checkbox', { name: copy, checked: false }).tap()
+    await phone.getByRole('checkbox', { name: copy, checked: true }).waitFor()
+    await click('Сообщество')
+    await click('Мои записи')
+    await click('Обновить сообщество')
+    await post.getByText('По вашему примеру начал 1 человек').waitFor()
+    await tap(phone, 'Сообщество')
+    await tap(phone, 'Браво')
+    await phone.getByRole('button', { name: 'Браво', pressed: true }).waitFor()
+    await click('Обновить сообщество')
+    await post.getByLabel('Браво 1').waitFor()
+    await snapshot(mac, 'support')
+    const profile = await fetch(local + 'api/community?space=personal&author=' + guest.owner)
+    assert.equal(profile.status, 200)
+    assert.ok(!(await profile.text()).includes(copy))
+    await click('Челленджи')
+    await click('Создать челлендж')
+    await mac.getByLabel('Название').fill(challenge)
+    await click('Выбрать значок')
+    await click('Книга')
+    await mac.getByLabel('Условия').fill('Прочитайте хотя бы одну страницу перед сном.')
+    await click('Сохранить черновик')
+    await click('В сообщество')
+    await click('Опубликовать для всех')
+    await card.waitFor()
+    await tap(phone, 'Челленджи')
+    await tap(phone, 'Общие')
+    await tap(phone, 'Из подписок')
+    await phone.getByRole('article', { name: challenge }).waitFor()
+    await snapshot(phone, 'challenge')
+    await tap(phone, 'Условия и участники')
+    await tap(phone, 'Вступить и добавить в план')
+    const step = (checked: boolean) => phone.getByRole('checkbox', { name: challenge, checked })
+    await step(false).waitFor()
+    await click('Обновить челленджи')
+    await card.getByText('Участников · 1').waitFor()
+    const before = await readPlan(local, 'personal')
+    assert.ok(!JSON.stringify(before).includes(copy))
+    await step(false).tap()
+    await step(true).waitFor()
+    assert.deepEqual(await readPlan(local, 'personal'), before)
+    await phone.reload()
+    await step(true).waitFor()
+    await phone.getByRole('checkbox', { name: copy, checked: true }).waitFor()
+    await snapshot(phone, 'private')
+    // Simulate the following week only in this test, leaving device clocks alone.
+    today = shift(day, 7)
+    await phone.reload()
+    await phone.getByRole('checkbox', { name: copy, checked: false }).tap()
+    await phone.getByRole('checkbox', { name: copy, checked: true }).waitFor()
+    await phone.locator('.item-open').filter({ hasText: copy }).tap()
+    await tap(phone, 'Поблагодарить автора')
+    const preview = phone.getByRole('dialog', { name: 'Спасибо за пример' })
+    await preview.getByText('«' + habit + '»', { exact: true }).waitFor()
+    assert.ok(!(await preview.innerText()).includes(copy))
+    await snapshot(phone, 'thanks')
+    await click('Сообщество')
+    await click('Мои записи')
+    await post.waitFor()
+    const received = post.getByText('Благодарностей за пример · 1', { exact: true })
+    assert.equal(await received.count(), 0)
+    await tap(phone, 'Отправить благодарность')
+    await preview.waitFor({ state: 'hidden' })
+    await click('Обновить сообщество')
+    await received.waitFor()
+    assert.ok(!(await post.innerText()).includes(copy))
+    await post.scrollIntoViewIfNeeded()
+    await snapshot(mac, 'received')
+    await logout(phone)
+    console.log(
+      'OK: README walkthrough on Mac + WebKit phone, 1 QR, private copy, opt-in, reaction, challenge and thanks after a simulated week',
+    )
+  } finally {
+    await Promise.all([mac.close(), phone.close()])
+    await server.close()
+  }
+}
+
 const adapter = phoneAddresses().next().value
 assert.ok(adapter, 'Подключите Mac к доверенной локальной сети')
 const day = istanbulDate()
@@ -835,12 +983,13 @@ const dir = await mkdtemp(join(tmpdir(), 'discipline-acceptance-'))
 let server: Awaited<ReturnType<typeof start>> | undefined
 const browsers: Browser[] = []
 try {
-  server = await start(dir, adapter.address, day)
-  const { origin, local } = server
   const chrome = await chromium.launch({ channel: 'chrome' })
   browsers.push(chrome)
   const safari = await webkit.launch()
   browsers.push(safari)
+  await checkWalkthrough(chrome, safari, adapter.address, day)
+  server = await start(dir, adapter.address, day)
+  const { origin, local } = server
   const mac = await chrome.newPage({ deviceScaleFactor: 2 })
   const phone = async (browser: Browser, width: number, height: number) =>
     browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true, locale: 'ru-RU' })
