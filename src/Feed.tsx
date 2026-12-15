@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Heart, Send, Sprout, Trash2 } from 'lucide-react'
-import type { Account, AvatarName, Item } from '../shared/model.js'
+import { ChevronRight, Heart, Send, Sprout, Trash2 } from 'lucide-react'
+import { canShareResult, type Account, type AvatarName, type Item } from '../shared/model.js'
 import {
   publicName,
   reactionKeys,
@@ -73,19 +73,65 @@ function Result({ value }: { value: Achievement }) {
   )
 }
 
+export function ChooseResult({ items, choose }: { items: Item[]; choose: (item: Item) => void }) {
+  return (
+    <div className="stack">
+      {!items.length ? (
+        <p role="status">Список изменился. Новых результатов для публикации пока нет.</p>
+      ) : (
+        <>
+          <p>Список видите только вы. Выберите одну привычку для предпросмотра записи.</p>
+          {items.map((item) => (
+            <button key={item.id} className="left result-choice" onClick={() => choose(item)}>
+              <Icon name={item.icon} />
+              <span className="grow">
+                <strong>{item.title}</strong>
+                <small>{completionText(item.log.length)}</small>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          ))}
+        </>
+      )}
+    </div>
+  )
+}
+
 export function SharePreview({
   space,
   name,
   item,
+  current,
+  chooseAgain,
   close,
   publish,
 }: {
   space: Account
   name: string
   item: Item
+  current?: Item
+  chooseAgain?: () => void
   close: () => void
   publish: () => void
 }) {
+  if (
+    !current ||
+    !canShareResult(current) ||
+    current.version !== item.version ||
+    current.log.length !== item.log.length
+  )
+    return (
+      <div className="stack">
+        <p role="status">
+          {current?.publishedResult && current.log.length === item.log.length
+            ? 'Этот результат уже опубликован. Проверьте раздел «Мои записи».'
+            : 'Привычка изменилась. Откройте её заново и проверьте результат.'}
+        </p>
+        <button className="secondary" onClick={close}>
+          Понятно
+        </button>
+      </div>
+    )
   return (
     <div className="stack">
       <p>Все участники сообщества смогут увидеть эту запись. Подписчики увидят её в ленте.</p>
@@ -104,6 +150,11 @@ export function SharePreview({
       <button className="text-button muted" onClick={close}>
         Оставить личным
       </button>
+      {chooseAgain && (
+        <button className="text-button" onClick={chooseAgain}>
+          Выбрать другую привычку
+        </button>
+      )}
     </div>
   )
 }
@@ -195,6 +246,7 @@ export function Feed({
   change,
   open,
   habits,
+  share,
   people,
   ideas,
 }: {
@@ -208,6 +260,7 @@ export function Feed({
   change: (action: CommunityAction) => void
   open: (id: Account) => void
   habits: () => void
+  share?: () => void
   people: () => void
   ideas: Ideas
 }) {
@@ -217,13 +270,24 @@ export function Feed({
       <div className="card empty">
         {author ? <Sprout size={34} /> : <Heart size={32} />}
         <h2>{author ? 'Поделитесь первым достижением' : 'Здесь будут ваши успехи и успехи друзей'}</h2>
-        <p>
-          Откройте привычку с хотя бы одной отметкой и нажмите «Поделиться достижением». Вы сами
-          выбираете, что опубликовать.
-        </p>
-        <button className="secondary" onClick={habits}>
-          Мои привычки
-        </button>
+        {share ? (
+          <>
+            <p>Можно показать один результат. Перед публикацией вы увидите, что узнают другие.</p>
+            <button className="secondary" disabled={busy} onClick={share}>
+              <Send size={17} /> Поделиться достижением
+            </button>
+          </>
+        ) : (
+          <>
+            <p>
+              Откройте привычку с хотя бы одной отметкой и нажмите «Поделиться достижением». Вы сами
+              выбираете, что опубликовать.
+            </p>
+            <button className="secondary" onClick={habits}>
+              Мои привычки
+            </button>
+          </>
+        )}
         {!author && (
           <button className="text-button" onClick={people}>
             Найти людей

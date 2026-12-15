@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Eye, RefreshCw, Search, UsersRound } from 'lucide-react'
+import { ArrowLeft, Eye, RefreshCw, Search, Send, UsersRound } from 'lucide-react'
 import { canStart, type Account, type AvatarName, type PublicChallenge } from '../shared/model.js'
 import type { CommunityAction, CommunityState, Member, PublicProfile } from '../shared/community.js'
 import { call, PhoneAccessError } from './api.js'
@@ -185,7 +185,8 @@ export function Community({
   ranking,
   challenges,
   showChallenge,
-  refreshChallenges,
+  refreshPlan,
+  share,
   ideas,
   name,
   avatar,
@@ -200,7 +201,8 @@ export function Community({
   ranking: () => void
   challenges: PublicChallenge[]
   showChallenge: (id: string) => void
-  refreshChallenges: () => void
+  refreshPlan: () => void
+  share?: () => void
   ideas: Ideas
   name: string
   avatar?: AvatarName
@@ -247,6 +249,7 @@ export function Community({
     try {
       const path = 'community?space=' + space + (profile ? '&author=' + encodeURIComponent(profile) : '')
       const state = await call<CommunityState>(path, action, token)
+      if (action?.type === 'withdraw') refreshPlan()
       if (sequence.current !== id) return
       setSnapshot(state)
       setError('')
@@ -301,7 +304,7 @@ export function Community({
           aria-label="Обновить сообщество"
           onClick={() => {
             update()
-            refreshChallenges()
+            refreshPlan()
           }}
         >
           <RefreshCw size={17} />
@@ -321,6 +324,15 @@ export function Community({
           Как меня видят
         </button>
       )}
+      {!profile &&
+        section === 'mine' &&
+        data &&
+        (data.posts.length > 0 || announcements.length > 0) &&
+        share && (
+          <button className="text-button" disabled={busy} onClick={share}>
+            <Send size={17} /> Поделиться достижением
+          </button>
+        )}
       {info && <MemberCard info={info} person={person} busy={busy} change={update} />}
       {!profile && section === 'feed' && data?.support?.day === today && (
         <Support
@@ -376,6 +388,7 @@ export function Community({
               avatar={avatar}
               today={today}
               habits={habits}
+              share={profile ? undefined : share}
               people={() => select('people')}
             />
           )}

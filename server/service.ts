@@ -131,7 +131,10 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     CASE WHEN c.audience IN ('public','withdrawn') THEN
       json_build_object('description',c.description,'closed',c.audience='withdrawn') END AS "sharedChallenge",
     CASE WHEN ins.post IS NOT NULL THEN
-      json_build_object('post',ins.post,'shareStart',ins.share_start) END AS inspiration
+      json_build_object('post',ins.post,'shareStart',ins.share_start) END AS inspiration,
+    EXISTS (SELECT 1 FROM yd_posts p
+      WHERE p.author=i.owner AND p.item=i.id
+        AND p.total=(SELECT count(*) FROM yd_entries e WHERE e.item=i.id)) AS "publishedResult"
     FROM yd_items i LEFT JOIN yd_inspirations ins ON ins.item=i.id AND ins.member=i.owner
     LEFT JOIN yd_challenges c ON c.id::text=i.challenge
     WHERE i.owner=$1 ORDER BY i.seq`,
@@ -147,6 +150,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   )
   const index = new Map(items.map((item) => [item.id, item]))
   for (const item of items) {
+    if (!item.publishedResult) delete item.publishedResult
     if (!item.inspiration) delete item.inspiration
     if (!item.sharedChallenge) delete item.sharedChallenge
     if (!item.rules) delete item.rules

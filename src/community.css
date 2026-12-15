@@ -271,6 +271,38 @@
   margin-top: 3px;
   font-size: 0.875rem;
 }
+.result-actions,
+.result-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.result-actions {
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding-block: 4px;
+}
+.result-actions .text-button {
+  font-size: 0.8125rem;
+  min-height: 44px;
+  gap: 5px;
+}
+.result-choice {
+  background: var(--subtle);
+  border-radius: 16px;
+  padding: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.result-choice > svg {
+  color: var(--primary);
+}
+.result-choice small {
+  display: block;
+  margin-top: 2px;
+}
 .post-bottom,
 .post-confirm .split,
 .reactions {

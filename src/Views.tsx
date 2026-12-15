@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   Eye,
-  HeartHandshake,
   LogOut,
   PencilLine,
   Send,
@@ -15,6 +14,7 @@ import {
 import {
   areas,
   avatars,
+  canShareResult,
   catalog,
   done,
   entryOn,
@@ -261,10 +261,13 @@ export function Details({
       {item.inspiration && (
         <StartSharing shared={item.inspiration.shareStart} busy={busy} change={sharing} />
       )}
-      {state.space !== 'demo' && habit && !item.challenge && !item.archived && item.log.length > 0 && (
+      {state.space !== 'demo' && canShareResult(item) && (
         <button className="text-button" disabled={busy} onClick={share}>
           <Send size={17} /> Поделиться достижением
         </button>
+      )}
+      {item.publishedResult && (
+        <small>Запись с этим числом выполнений уже есть в разделе «Мои записи».</small>
       )}
       {item.sharedChallenge && (
         <div className="participation">
@@ -315,11 +318,7 @@ function pointLabel(total: number) {
   return form === 'one' ? 'очко' : form === 'few' ? 'очка' : 'очков'
 }
 
-export function Stats({
-  state,
-  support,
-  ...actions
-}: { state: State; support: () => void } & ProgressActions) {
+export function Stats({ state, ...actions }: { state: State } & ProgressActions) {
   const { total, count, level, xp, scores } = summary(state.items)
   const colors = ['#1b9476', '#8c7bd1', '#e9a23c', '#d97a96']
   let start = 0
@@ -369,12 +368,6 @@ export function Stats({
             Лучшая текущая серия<b>{result.current} дн.</b>
           </span>
         </div>
-        {state.space !== 'demo' && (
-          <button className="secondary" onClick={support}>
-            <HeartHandshake size={18} />
-            Поддержка друзей
-          </button>
-        )}
       </section>
       <Milestones result={result} today={state.today} open={actions.open} />
       <section className="card stack">

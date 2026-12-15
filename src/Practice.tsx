@@ -1,4 +1,14 @@
-import { CalendarCheck, ChevronRight, Flag, LockKeyhole, Sprout, Trophy, Undo2 } from 'lucide-react'
+import {
+  CalendarCheck,
+  ChevronRight,
+  Flag,
+  HeartHandshake,
+  LockKeyhole,
+  Send,
+  Sprout,
+  Trophy,
+  Undo2,
+} from 'lucide-react'
 import { minDate, shift, type Item } from '../shared/model.js'
 import type { practiceSummary } from '../shared/progress.js'
 import { formatPlanDate, Icon } from './ui.js'
@@ -9,6 +19,8 @@ export interface ProgressActions {
   open: (item: Item, date: string) => void
   plan: (date: string) => void
   start: () => void
+  support: () => void
+  share?: () => void
 }
 
 const forms = new Intl.PluralRules('ru')
@@ -25,6 +37,8 @@ export function Practice({
   today,
   demo,
   hasHabit,
+  support,
+  share,
   open,
   plan,
   start,
@@ -102,6 +116,17 @@ export function Practice({
             {hasHabit ? 'К плану на сегодня' : 'Создать первую привычку'}
           </button>
         )
+      )}
+      {!demo && (
+        <button className="secondary" onClick={support}>
+          <HeartHandshake size={18} />
+          Поддержка друзей
+        </button>
+      )}
+      {share && (
+        <button className="text-button" onClick={share}>
+          <Send size={17} /> Поделиться достижением
+        </button>
       )}
     </section>
   )

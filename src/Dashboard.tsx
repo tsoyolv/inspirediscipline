@@ -1,12 +1,14 @@
 import { useRef } from 'react'
 import {
   ArrowRight,
+  ChartNoAxesColumn,
   Check,
   ChevronLeft,
   ChevronRight,
   CircleCheckBig,
   Flame,
   ListChecks,
+  Send,
   Trophy,
   Zap,
 } from 'lucide-react'
@@ -219,6 +221,8 @@ export function Dashboard({
   date,
   go,
   more,
+  progress,
+  share,
   welcomeActions,
   move,
 }: ListProps<keyof typeof modes> & {
@@ -226,6 +230,8 @@ export function Dashboard({
   pending: { id: string; date: string }[]
   go: (d: string, rowId?: string) => void
   more: () => void
+  progress: () => void
+  share?: () => void
   welcomeActions: WelcomeActions
   move: (item: Item) => void
 }) {
@@ -314,6 +320,16 @@ export function Dashboard({
               </div>
             ))}
           </details>
+        )}
+        {share && filter !== 'task' && (
+          <div className="result-actions" role="group" aria-label="Результат привычки">
+            <button className="text-button" disabled={busy} onClick={progress}>
+              <ChartNoAxesColumn size={17} /> Мой прогресс
+            </button>
+            <button className="text-button" disabled={busy} onClick={share} aria-haspopup="dialog">
+              <Send size={16} /> Поделиться…
+            </button>
+          </div>
         )}
       </section>
       {welcome ? (

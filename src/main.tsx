@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  canShareResult,
   entryOn,
   nextStage,
   EditConflict,
@@ -41,7 +42,7 @@ import { Community } from './Community.js'
 import { DisciplineView, progressTabs } from './Discipline.js'
 import type { Scope } from '../shared/discipline.js'
 import type { Idea } from '../shared/community.js'
-import { SharePreview } from './Feed.js'
+import { ChooseResult, SharePreview } from './Feed.js'
 import { Editor } from './Editor.js'
 import {
   Avatar,
@@ -91,7 +92,8 @@ type Modal =
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'publishPublic'; draft: LocalChallenge; request: string }
   | { type: 'publicDetails'; challenge: string }
-  | { type: 'share'; snapshot: Item; request: string }
+  | { type: 'chooseResult'; date?: string }
+  | { type: 'share'; snapshot: Item; request: string; from?: { type: 'chooseResult'; date?: string } }
   | { type: 'detail'; id: string; date: string }
 type Failure = {
   message: string
@@ -109,6 +111,8 @@ function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
       return 'Общий челлендж'
     case 'share':
       return 'Предпросмотр записи'
+    case 'chooseResult':
+      return 'Выбрать достижение'
     case 'challenge':
       return modal.draft ? 'Изменить черновик' : 'Новый челлендж'
     case 'editor':
@@ -148,6 +152,7 @@ function App({
   const visit = visits.at(-1)
   const page = visit ? 'community' : basePage
   const [shared, setShared] = useState(false)
+  const [feedVersion, setFeedVersion] = useState(0)
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
@@ -270,9 +275,13 @@ function App({
       setError((prev) => {
         if (prev?.refresh) return undefined
         if (!prev?.retry) return prev
-        const retry = prev.retry.filter(
-          ({ action }) => action.type !== 'mark' || !confirmed(current, action),
-        )
+        const retry = prev.retry.filter(({ action }) => {
+          if (action.type === 'shareAchievement')
+            return !current.items.some(
+              (i) => i.id === action.id && i.publishedResult && i.log.length === action.count,
+            )
+          return action.type !== 'mark' || !confirmed(current, action)
+        })
         return retry.length ? { ...prev, retry } : undefined
       })
       if (switching) {
@@ -439,6 +448,10 @@ function App({
       finishUpdate()
     }
   }
+  function showFeed() {
+    if (page === 'community') setFeedVersion((value) => value + 1)
+    navigate('community')
+  }
   function afterSave(a: Exclude<Action, Mark>, next: State, createdId?: string, replayed = false) {
     function saved(message: string, highlight?: Highlight) {
       setToast({ message: replayed ? 'Уже сохранено' : message, highlight })
@@ -495,7 +508,7 @@ function App({
     if (a.type === 'setParticipation')
       saved(a.active ? 'Челлендж возвращён в план' : 'Челлендж перенесён в архив')
     if (a.type === 'shareAchievement') {
-      navigate('community')
+      showFeed()
       saved('Достижение опубликовано')
     }
     if (a.type === 'join' || a.type === 'joinPublic') {
@@ -594,6 +607,7 @@ function App({
     if (resend) submit(resend)
     else setError(undefined)
   }
+  const uncertainPost = modal?.type === 'share' && lastFailed?.type === 'shareAchievement'
   const alert = error && (
     <div className="alert" role="alert">
       <span>
@@ -620,18 +634,30 @@ function App({
           Повторить
         </button>
       )}
-      <button
-        type="button"
-        className="dismiss"
-        aria-label="Скрыть ошибку"
-        onClick={(event) => handleAlert(event.detail === 0)}
-      >
-        <X size={18} />
-      </button>
+      {!uncertainPost && (
+        <button
+          type="button"
+          className="dismiss"
+          aria-label="Скрыть ошибку"
+          onClick={(event) => handleAlert(event.detail === 0)}
+        >
+          <X size={18} />
+        </button>
+      )}
     </div>
   )
   const saveFailure = error?.save && alert
   const close = () => setModal(undefined)
+  const results = state.space === 'demo' ? [] : state.items.filter(canShareResult)
+  const forDate = (day?: string) => (day ? results.filter((i) => entryOn(i, day)) : results)
+  const previewResult = (snapshot: Item, from?: Extract<Modal, { type: 'chooseResult' }>) =>
+    setModal({ type: 'share', snapshot, request: requestId(), from })
+  const offerResults = (day?: string) => {
+    const choices = forDate(day)
+    if (!choices.length) return undefined
+    return () =>
+      choices.length === 1 ? previewResult(choices[0]) : setModal({ type: 'chooseResult', date: day })
+  }
   const showChallenge = (challenge: string) => setModal({ type: 'publicDetails', challenge })
   const openIdea = (idea: Idea) => {
     const existing = copies.get(idea.id)
@@ -764,6 +790,8 @@ function App({
             date={date}
             go={selectDay}
             more={() => navigate('challenges')}
+            progress={() => navigate('stats')}
+            share={selected ? offerResults(date) : undefined}
             welcomeActions={{
               feed: () => navigate('community'),
               explore,
@@ -819,6 +847,7 @@ function App({
           <Stats
             state={state}
             support={() => navigate('community')}
+            share={offerResults()}
             open={(item, date) => setModal({ type: 'detail', id: item.id, date })}
             plan={(day) => {
               navigate('day')
@@ -829,7 +858,7 @@ function App({
         )}
         {page === 'community' && state.space !== 'demo' && (
           <Community
-            key={state.space}
+            key={state.space + feedVersion}
             space={state.space}
             name={state.name}
             avatar={state.avatar}
@@ -842,7 +871,8 @@ function App({
             today={state.today}
             challenges={state.publicChallenges}
             showChallenge={showChallenge}
-            refreshChallenges={() => load()}
+            refreshPlan={() => load()}
+            share={offerResults()}
             token={token}
             expired={expired}
             ideas={{
@@ -937,11 +967,33 @@ function App({
             />
           )}
           {modal.type === 'phone' && <Phone />}
-          {modal.type === 'share' && state.space !== 'demo' && (
+          {modal.type === 'chooseResult' && state.space !== 'demo' && (
+            <ChooseResult items={forDate(modal.date)} choose={(item) => previewResult(item, modal)} />
+          )}
+          {uncertainPost && (
+            <div className="stack">
+              <p>
+                Запись могла появиться в сообществе. При повторе второй записи не будет. Проверить и
+                убрать публикацию можно в разделе «Мои записи».
+              </p>
+              <button
+                className="secondary"
+                onClick={() => {
+                  close()
+                  showFeed()
+                }}
+              >
+                Проверить ленту
+              </button>
+            </div>
+          )}
+          {modal.type === 'share' && !uncertainPost && state.space !== 'demo' && (
             <SharePreview
               space={state.space}
               name={state.name}
               item={modal.snapshot}
+              current={state.items.find((i) => i.id === modal.snapshot.id)}
+              chooseAgain={modal.from && (() => setModal(modal.from))}
               close={close}
               publish={() =>
                 act(
@@ -975,7 +1027,7 @@ function App({
                 )
               }
               sharing={(shareStart) => act({ type: 'setStartSharing', id: item.id, shareStart })}
-              share={() => setModal({ type: 'share', snapshot: item, request: requestId() })}
+              share={() => previewResult(item)}
             />
           )}
         </Sheet>

@@ -69,11 +69,22 @@ export interface Item extends Plan {
   target: number
   archived: boolean
   inspiration?: Inspiration
+  /** Private flag for the exact total covered by an existing publication. */
+  publishedResult?: true
   sharedChallenge?: { description: string; closed: boolean }
   rules?: ChallengeRules
   /** One entry per day, in ascending order as returned by the server. */
   log: Entry[]
   previous: PreviousSchedule[]
+}
+export function canShareResult(item: Item) {
+  return (
+    item.kind === 'habit' &&
+    !item.archived &&
+    !item.challenge &&
+    !item.publishedResult &&
+    item.log.length > 0
+  )
 }
 export interface Welcome {
   inviter?: Profile & { avatar?: AvatarName }
