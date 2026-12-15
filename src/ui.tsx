@@ -93,6 +93,11 @@ export const formatPlanDate = (day: string, today: string) =>
   })
 export const repeatLabel = (days: number[]) =>
   days.length === 7 ? 'Каждый день' : days.map((d) => weekdays[d - 1]).join(', ')
+const plurals = new Intl.PluralRules('ru')
+export function completionText(count: number) {
+  const form = plurals.select(count)
+  return count + (form === 'one' ? ' выполнение' : form === 'few' ? ' выполнения' : ' выполнений')
+}
 export const percent = (n: number, total: number) =>
   total ? Math.min(100, Math.round((100 * n) / total)) : 0
 export function Bar({ n, total }: { n: number; total: number }) {

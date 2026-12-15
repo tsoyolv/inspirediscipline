@@ -27,6 +27,7 @@ import {
   type State,
 } from '../shared/model.js'
 import { Bar, formatDay, formatPlanDate, Icon, ItemRow, percent, Tabs } from './ui.js'
+import { WelcomeCommunity, WelcomeHeader, type WelcomeActions } from './Welcome.js'
 
 export interface Actions {
   state: State
@@ -218,15 +219,18 @@ export function Dashboard({
   date,
   go,
   more,
+  welcomeActions,
   move,
 }: ListProps<keyof typeof modes> & {
   date: string
   pending: { id: string; date: string }[]
   go: (d: string, rowId?: string) => void
   more: () => void
+  welcomeActions: WelcomeActions
   move: (item: Item) => void
 }) {
   const { items, today } = state
+  const welcome = date === today ? state.welcome : undefined
   const timeFor = (item: Item) => scheduleAt(item, date).time || '24:00'
   const { list, n, points } = planForDay(items, date)
   list.sort((a, b) => timeFor(a).localeCompare(timeFor(b)))
@@ -234,22 +238,26 @@ export function Dashboard({
   const saving = new Set(pending.filter((m) => m.date === date).map((m) => m.id))
   const late = date === today && filter !== 'habit' ? items.filter((i) => overdue(i, today)) : []
   return (
-    <div className="dashboard">
-      <section className="hero">
-        <div className="hero-copy">
-          <span className="hero-label">
-            {n > 0 && n === list.length ? 'Всё выполнено!' : 'Прогресс дня'}
-          </span>
-          <div className="hero-value">
-            {n} <span>из {list.length}</span>
+    <div className={welcome ? 'dashboard welcome' : 'dashboard'}>
+      {welcome ? (
+        <WelcomeHeader name={state.name} />
+      ) : (
+        <section className="hero">
+          <div className="hero-copy">
+            <span className="hero-label">
+              {n > 0 && n === list.length ? 'Всё выполнено!' : 'Прогресс дня'}
+            </span>
+            <div className="hero-value">
+              {n} <span>из {list.length}</span>
+            </div>
+            <Bar key={date} n={n} total={list.length} />
+            <span className="earned">
+              <Zap size={16} fill="currentColor" />
+              {points ? '+' + points + ' за день' : date > today ? 'План на день' : '0 за день'}
+            </span>
           </div>
-          <Bar key={date} n={n} total={list.length} />
-          <span className="earned">
-            <Zap size={16} fill="currentColor" />
-            {points ? '+' + points + ' за день' : date > today ? 'План на день' : '0 за день'}
-          </span>
-        </div>
-      </section>
+        </section>
+      )}
       <Week date={date} go={go} items={items} today={today} />
       <section className="card plan">
         <div className="split">
@@ -270,7 +278,7 @@ export function Dashboard({
         ))}
         {!visible.length && (
           <div className="empty">
-            <ListChecks size={34} />
+            {!welcome && <ListChecks size={34} />}
             <h3>
               {filter === 'all'
                 ? 'Пока нет дел'
@@ -278,7 +286,8 @@ export function Dashboard({
                   ? 'Нет привычек на этот день'
                   : 'Нет задач на этот день'}
             </h3>
-            <button className="secondary" onClick={add}>
+            {welcome && <p>Привычки и задачи видите только вы.</p>}
+            <button className={welcome ? 'primary' : 'secondary'} onClick={add}>
               {filter === 'task' ? 'Добавить задачу' : 'Добавить привычку'}
             </button>
           </div>
@@ -307,7 +316,16 @@ export function Dashboard({
           </details>
         )}
       </section>
-      <Active state={state} open={open} more={more} />
+      {welcome ? (
+        <WelcomeCommunity
+          welcome={welcome}
+          owner={state.space === 'personal'}
+          challenges={state.publicChallenges}
+          actions={welcomeActions}
+        />
+      ) : (
+        <Active state={state} open={open} more={more} />
+      )}
     </div>
   )
 }

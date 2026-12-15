@@ -75,6 +75,11 @@ export interface Item extends Plan {
   log: Entry[]
   previous: PreviousSchedule[]
 }
+export interface Welcome {
+  inviter?: Profile & { avatar?: AvatarName }
+  example?: { id: string; title: string; icon: SymbolName; count: number; author: Profile }
+  challengeId?: string
+}
 export interface State {
   today: string
   space: Space
@@ -84,6 +89,8 @@ export interface State {
   recent: { id: string; title: string; date: string; points: Reward }[]
   challenges: LocalChallenge[]
   publicChallenges: PublicChallenge[]
+  /** Present only while a non-demo plan has no items or drafts. */
+  welcome?: Welcome
 }
 export class EditConflict extends Error {
   constructor(

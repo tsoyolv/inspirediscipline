@@ -1,0 +1,133 @@
+.dashboard.welcome {
+  gap: 12px;
+}
+.welcome .welcome-header {
+  min-height: clamp(100px, 28vw, 150px);
+  background-image: linear-gradient(90deg, #e0f3ea 0, #e0f3eae6 52%, transparent 76%), url('/ridge.svg');
+}
+.welcome-header .hero-copy {
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.welcome-header .hero-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #245d4a;
+}
+.welcome-header h2 {
+  font-size: 1.45rem;
+  line-height: 1.18;
+}
+.welcome .plan .empty {
+  padding: 10px 0 15px;
+  gap: 4px;
+  align-items: stretch;
+  text-align: left;
+}
+.welcome .plan .primary {
+  margin-top: 8px;
+}
+.welcome .plan p,
+.welcome-community p {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.welcome .welcome-community,
+.welcome .welcome-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.welcome .welcome-community {
+  grid-area: active;
+  align-self: start;
+  padding: 8px 15px 15px;
+}
+.welcome-community .split {
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.welcome-community .split h2 {
+  font-size: 1.0625rem;
+  min-width: 0;
+}
+.welcome-community .text-button {
+  min-height: 44px;
+  gap: 6px;
+}
+.welcome-friend,
+.welcome-title {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+}
+.welcome-friend {
+  border-radius: 12px;
+  color: var(--text);
+}
+.welcome-friend .initial {
+  flex: none;
+}
+.welcome-friend > svg {
+  color: var(--primary);
+}
+.welcome-example {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+.welcome-example h3 {
+  font-size: 1rem;
+  line-height: 1.3;
+  margin-top: 3px;
+}
+@media (max-width: 370px) {
+  .welcome-header h2 {
+    font-size: 1.3125rem;
+  }
+  .welcome .welcome-community {
+    padding-inline: 11px;
+  }
+  .welcome-community .split .text-button {
+    gap: 4px;
+    font-size: 0.8125rem;
+  }
+  .welcome-community .split h2 {
+    font-size: 0.9375rem;
+  }
+}
+@media (max-height: 715px) {
+  .dashboard.welcome {
+    gap: 8px;
+  }
+  .welcome .welcome-header {
+    min-height: 84px;
+  }
+  .welcome .plan .split {
+    padding-top: 9px;
+  }
+  .welcome .plan .empty {
+    padding-block: 5px 12px;
+    gap: 3px;
+  }
+  .welcome .plan .primary {
+    margin-top: 5px;
+  }
+}
+@media (min-width: 1100px) {
+  .welcome .welcome-header {
+    min-height: 180px;
+  }
+  .welcome-header h2 {
+    font-size: 2rem;
+  }
+  .welcome .plan .empty {
+    padding-block: 36px;
+    align-items: center;
+    text-align: center;
+  }
+  .dashboard.welcome {
+    gap: 21px;
+  }
+}

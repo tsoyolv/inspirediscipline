@@ -32,6 +32,7 @@ import {
 } from '../shared/model.js'
 import { insert, type Database, type Query } from './db.js'
 import { publicChallenges } from './challenges.js'
+import { welcome } from './welcome.js'
 
 export class Invalid extends Error {}
 const text = (max: number) => z.string().trim().min(1).max(max)
@@ -177,6 +178,11 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     [space],
   )
   for (const c of challenges) if (!c.rules) delete c.rules
+  const shared = space === 'demo' ? [] : await publicChallenges(q)
+  const start =
+    space !== 'demo' && !items.length && !challenges.length
+      ? await welcome(q, space, today, shared)
+      : undefined
   return {
     today,
     name,
@@ -185,7 +191,8 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
     items,
     recent,
     challenges,
-    publicChallenges: space === 'demo' ? [] : await publicChallenges(q),
+    publicChallenges: shared,
+    ...(start ? { welcome: start } : {}),
   }
 }
 

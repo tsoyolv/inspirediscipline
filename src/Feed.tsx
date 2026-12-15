@@ -11,7 +11,7 @@ import {
   type Idea,
   type Post,
 } from '../shared/community.js'
-import { Avatar, formatPlanDate, Icon } from './ui.js'
+import { Avatar, completionText, formatPlanDate, Icon } from './ui.js'
 
 export interface Ideas {
   has: (post: string) => boolean
@@ -62,16 +62,12 @@ function Starts({ count }: { count: number }) {
 }
 
 function Result({ value }: { value: Achievement }) {
-  const form = new Intl.PluralRules('ru').select(value.count)
-  const noun = form === 'one' ? 'выполнение' : form === 'few' ? 'выполнения' : 'выполнений'
   return (
     <div className="achievement">
       <Icon name={value.icon} />
       <div className="grow">
         <h3>{value.title}</h3>
-        <b>
-          {value.count} {noun}
-        </b>
+        <b>{completionText(value.count)}</b>
       </div>
     </div>
   )

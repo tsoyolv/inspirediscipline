@@ -120,6 +120,17 @@ async function scan(p: Page, link: string, used = false) {
 
 async function createPlan(p: Page, person: Person) {
   await p.getByText('Пока нет дел').waitFor()
+  const welcome = p.getByRole('region', { name: 'Начать вместе' })
+  await welcome.getByText('Владелец Mac · Вы уже друзья').waitFor()
+  await p.getByText('Привычки и задачи видите только вы.').waitFor()
+  assert.equal(await welcome.getByRole('article').count(), 0)
+  assert.equal(await p.getByText(/Утренняя прогулка|Забрать посылку/).count(), 0)
+  await p.screenshot({ path: 'test-results/acceptance-welcome-' + p.viewportSize()!.width + '.png' })
+  await tap(p, 'Профиль · Организатор')
+  await p.getByRole('region', { name: 'Публичный профиль' }).getByText('Вы друзья').waitFor()
+  assert.equal(await p.getByText(/Утренняя прогулка|Забрать посылку/).count(), 0)
+  await tap(p, 'Назад')
+  await welcome.waitFor()
   const title = p.getByLabel('Название')
   const complete = async (name: string) => {
     await p.getByRole('checkbox', { name, exact: true, checked: false }).tap()
@@ -129,6 +140,7 @@ async function createPlan(p: Page, person: Person) {
   await title.fill(person.habit)
   await button(p, 'Создать привычку').press('Enter')
   await complete(person.habit)
+  assert.equal(await welcome.count(), 0)
   await tap(p, 'Задачи')
   await tap(p, 'Добавить')
   await title.fill(person.task)

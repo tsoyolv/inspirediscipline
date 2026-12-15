@@ -197,7 +197,11 @@ function App({
     setProgress('personal')
     setScope('friends')
     setShared(false)
-    if (next === 'community' && !updating.current) load()
+    if (
+      (next === 'community' || (next === 'day' && state?.welcome && page !== 'day')) &&
+      !updating.current
+    )
+      load()
     if (next === 'day') setDate(lastDay.current)
     window.scrollTo({ top: 0 })
   }
@@ -629,6 +633,16 @@ function App({
   const saveFailure = error?.save && alert
   const close = () => setModal(undefined)
   const showChallenge = (challenge: string) => setModal({ type: 'publicDetails', challenge })
+  const openIdea = (idea: Idea) => {
+    const existing = copies.get(idea.id)
+    if (existing) actions.open(existing)
+    else setModal({ type: 'editor', kind: 'habit', idea })
+  }
+  const explore = () => {
+    navigate('challenges')
+    setShared(true)
+    load()
+  }
   return (
     <div className="shell">
       <aside>
@@ -750,6 +764,13 @@ function App({
             date={date}
             go={selectDay}
             more={() => navigate('challenges')}
+            welcomeActions={{
+              feed: () => navigate('community'),
+              explore,
+              visit: visitProfile,
+              openIdea,
+              showChallenge,
+            }}
             move={(i) => act({ type: 'moveToToday', id: i.id, date: i.date })}
           />
         )}
@@ -791,11 +812,7 @@ function App({
               setFilter('habit')
             }}
             mine={() => navigate('challenges')}
-            challenges={() => {
-              navigate('challenges')
-              setShared(true)
-              load()
-            }}
+            challenges={explore}
           />
         )}
         {page === 'stats' && (state.space === 'demo' || progress === 'personal') && (
@@ -830,11 +847,7 @@ function App({
             expired={expired}
             ideas={{
               has: (id) => copies.has(id),
-              open: (idea) => {
-                const existing = copies.get(idea.id)
-                if (existing) actions.open(existing)
-                else setModal({ type: 'editor', kind: 'habit', idea })
-              },
+              open: openIdea,
             }}
             habits={() => {
               navigate('items')

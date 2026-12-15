@@ -8,6 +8,7 @@ import { createApp } from '../server/http.js'
 import { checkSchedule } from './schedule-browser.js'
 import { checkRules } from './rules-browser.js'
 import { checkStages } from './stages-browser.js'
+import { checkWelcome } from './welcome-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
 import { checkMembers } from './member-browser.js'
@@ -52,6 +53,7 @@ const snap = async (p: Page, name: string) => {
 }
 try {
   await checkContrast(browser, url, snap)
+  await checkWelcome(browser, snap)
   await checkStages(browser, snap)
   await checkDiscipline(browser, snap)
   await checkPractice(browser, snap)
