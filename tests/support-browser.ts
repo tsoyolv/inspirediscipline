@@ -161,6 +161,113 @@ export async function checkSupport(browser: Browser, snap: (p: Page, name: strin
     await received.getByRole('button', { name: 'Обнимаю', pressed: true }).waitFor()
     await me.tap('Обновить сообщество')
     await sent.getByText('Ответ друга · Обнимаю').waitFor()
+    assert.deepEqual(me.network.writes, ['askSupport', 'closeSupport', 'askSupport'])
+    assert.deepEqual(friend.network.writes, Array(4).fill('replySupport'))
+    me.network.writes.length = friend.network.writes.length = 0
+
+    // Both directions are private. Ending one friendship must preserve a third
+    // person's request, including while a disconnected device verifies the change.
+    await friend.tap('Попросить поддержки')
+    await friend.p.getByLabel('Кого попросить').selectOption(owner.id)
+    await friend.tap('Отправить другу')
+    await friend.support.getByRole('article', { name: 'Моя просьба' }).waitFor()
+    await outside.social({ type: 'askSupport', target: owner.id, day: date })
+    for (let i = 0; i < 11; i++) await participant(db, 'Аня ' + i)
+    await me.p.evaluate(() => (document.documentElement.style.fontSize = ''))
+    await me.tap('Обновить сообщество')
+    const other = me.support.getByRole('article').filter({ hasText: 'Нина' })
+    await other.waitFor()
+    const requests = (await owner.social()).support!.requests
+    assert.equal(requests.length, 3)
+    await me.tap('Люди')
+    const row = me.p.getByRole('article', { name: 'Маша' })
+    const toggle = row.getByRole('button', { name: 'Отписаться' })
+    const check = row.getByRole('button', { name: 'Обновить' })
+    const dialog = me.p.getByRole('dialog', { name: 'Отписка' })
+    const open = async () => {
+      await toggle.evaluate((b) => b.scrollIntoView({ block: 'center' }))
+      await toggle.tap()
+      await dialog.getByText('Маша · 16043821').waitFor()
+      await dialog.getByText(/удалятся просьбы о поддержке и ответы/).waitFor()
+    }
+    await open()
+    await snap(me.p, 'unfollow-confirm')
+    await me.tap('Отмена')
+    await me.p.waitForFunction(() => document.activeElement?.textContent === 'Отписаться')
+    await visible(toggle)
+    assert.deepEqual(me.network.writes, [])
+    assert.deepEqual((await owner.social()).support!.requests, requests)
+
+    // No delivery: the sender must be able to recover the same reply, without
+    // retrying the unfollow. Hide only this pair until a read succeeds.
+    me.network.fault = 'offline'
+    await open()
+    await me.tap('Подтвердить отписку')
+    await visible(check)
+    await check.tap()
+    await row.getByText(/Проверить пока не удалось/).waitFor()
+    await me.tap('Лента')
+    await me.p.getByText(/Обновите подписки/).waitFor()
+    await other.waitFor()
+    assert.equal(await me.support.getByRole('article').count(), 1)
+    assert.ok(!(await me.p.locator('main').innerText()).includes('Ответ друга · Обнимаю'))
+    me.network.fault = undefined
+    await me.tap('Обновить')
+    await sent.getByText('Ответ друга · Обнимаю').waitFor()
+    assert.deepEqual((await owner.social()).support!.requests, requests)
+    assert.deepEqual(me.network.writes, ['follow'])
+
+    // Lost reply: both requests and the reply have already disappeared on the Mac.
+    await me.tap('Люди')
+    await open()
+    me.network.fault = 'lost'
+    await me.tap('Подтвердить отписку')
+    await row.getByText(/удалось ли отписаться/).waitFor()
+    await visible(check)
+    assert.equal(await toggle.count(), 0)
+    assert.equal(await row.getByText('Вы друзья').count(), 0)
+    await snap(me.p, 'unfollow-verify')
+    const remaining = requests.filter((r) => r.peer === outside.id)
+    assert.deepEqual((await owner.social()).support!.requests, remaining)
+    await friend.tap('Обновить сообщество')
+    await received.waitFor({ state: 'hidden' })
+    assert.equal(await friend.support.getByRole('article').count(), 0)
+    await friend.tap('Люди')
+    await friend.p.getByText('Вы подписаны', { exact: true }).waitFor()
+    await check.tap()
+    await row.getByText('Подписан на вас').waitFor()
+    await visible(row.getByRole('button', { name: 'Профиль · Маша' }))
+    assert.deepEqual(me.network.writes, ['follow', 'follow'])
+
+    // Reconnect through a public profile. GET only verifies the subscription
+    // and must never restore old requests or duplicate the change.
+    await me.tap('Профиль · Маша')
+    const card = me.p.getByRole('region', { name: 'Публичный профиль' })
+    await card.getByRole('button', { name: 'Подписаться' }).tap()
+    await card.getByText(/сохранилась ли подписка/).waitFor()
+    await visible(card.getByRole('button', { name: 'Обновить' }))
+    await me.tap('Обновить')
+    await card.getByText('Вы друзья').waitFor()
+    assert.deepEqual(me.network.writes, ['follow', 'follow', 'follow'])
+    assert.deepEqual((await owner.social()).support!.requests, remaining)
+    assert.equal((await owner.social(undefined, friend.id)).support, undefined)
+    me.network.fault = undefined
+    await me.tap('Назад')
+    await row.getByText('Вы друзья').waitFor()
+    await me.tap('Лента')
+    await other.waitFor()
+    await friend.tap('Лента')
+    await friend.tap('Обновить сообщество')
+    await send()
+    await sent.waitFor()
+    await friend.tap('Обновить сообщество')
+    await friend.tap('Обнимаю')
+    await received.getByRole('button', { name: 'Обнимаю', pressed: true }).waitFor()
+    await me.tap('Обновить сообщество')
+    await sent.getByText('Ответ друга · Обнимаю').waitFor()
+    console.log(
+      'OK: friendship confirmation, cancellation, offline and lost unfollow, private requests in both directions, unaffected third friend, reconnect via public profile',
+    )
     // The local midnight deadline applies even if the server is unreachable.
     date = day(1)
     for (const phone of [me, friend]) {
@@ -174,8 +281,8 @@ export async function checkSupport(browser: Browser, snap: (p: Page, name: strin
       await phone.button('Попросить поддержки').waitFor()
       assert.equal(await phone.support.getByRole('article').count(), 0)
     }
-    assert.deepEqual(me.network.writes, ['askSupport', 'closeSupport', 'askSupport'])
-    assert.deepEqual(friend.network.writes, Array(4).fill('replySupport'))
+    assert.deepEqual(me.network.writes, ['follow', 'follow', 'follow', 'askSupport'])
+    assert.deepEqual(friend.network.writes, ['askSupport', 'replySupport'])
     assert.deepEqual(errors, [])
     console.log(
       'OK: private support on two phones, failed delivery, lost responses, withdrawal, third-party privacy and offline midnight',

@@ -10,7 +10,16 @@ import {
 } from '../shared/community.js'
 import { call, OfflineError, PhoneAccessError } from './api.js'
 import { shortId, watchForeground } from './session.js'
-import { Avatar, Tabs, keepInView, rememberPlace, restorePlace, type BrowsePlace } from './ui.js'
+import {
+  Avatar,
+  Sheet,
+  Tabs,
+  VerifyChange,
+  keepInView,
+  rememberPlace,
+  restorePlace,
+  type BrowsePlace,
+} from './ui.js'
 import { Feed, type Ideas, type PostFailure, type PostInteraction } from './Feed.js'
 import { ChallengeAnnouncements } from './PublicChallenges.js'
 import { Support, supportError, type SupportFailure } from './Support.js'
@@ -29,24 +38,71 @@ function relationship(person: Member) {
   if (person.followsYou) return 'Подписан на вас'
 }
 
-type Changes = { busy: boolean; change: (action: CommunityAction) => void }
+type Changes = {
+  busy: boolean
+  failures: Record<string, string>
+  change: (person: Member, mode: 'toggle' | 'verify') => Promise<boolean>
+}
 
 const identity = (id: Account) => (id === 'personal' ? 'Владелец Mac' : shortId(id))
 
-function Follow({ person, busy, change }: Changes & { person: Member }) {
+function Follow({ person, busy, change, failures }: Changes & { person: Member }) {
+  const [confirming, setConfirming] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const friend = groups.Друзья(person)
+  const label = person.name + ' · ' + identity(person.id)
+  const failure = failures[person.id]
+  // A refresh can end a friendship while the sheet is open.
+  if (confirming && !friend) setConfirming(false)
+  function cancel() {
+    setConfirming(false)
+    requestAnimationFrame(() => {
+      button.current?.focus({ preventScroll: true })
+      if (button.current) keepInView(button.current, 'nearest')
+    })
+  }
+  if (failure)
+    return <VerifyChange message={failure} busy={busy} refresh={() => change(person, 'verify')} />
   return (
-    <button
-      className={person.following ? 'secondary' : 'primary'}
-      aria-description={person.name + ' · ' + identity(person.id)}
-      disabled={busy}
-      onClick={() => change({ type: 'follow', target: person.id, following: !person.following })}
-    >
-      {person.following ? 'Отписаться' : 'Подписаться'}
-    </button>
+    <>
+      <button
+        ref={button}
+        className={person.following ? 'secondary' : 'primary'}
+        aria-description={label}
+        disabled={busy}
+        onClick={() => (friend ? setConfirming(true) : change(person, 'toggle'))}
+      >
+        {person.following ? 'Отписаться' : 'Подписаться'}
+      </button>
+      {confirming && friend && (
+        <Sheet title="Отписка" busy={busy} close={cancel}>
+          <div className="stack unfollow">
+            <strong>{label}</strong>
+            <p>
+              Вы перестанете быть друзьями. У вас обоих удалятся просьбы о поддержке и ответы, которыми
+              вы обменялись.
+            </p>
+            <p>Этот человек останется подписан на вас.</p>
+            <button className="secondary" onClick={cancel}>
+              Отмена
+            </button>
+            <button
+              className="text-button muted"
+              onClick={() => {
+                setConfirming(false)
+                change(person, 'toggle')
+              }}
+            >
+              Подтвердить отписку
+            </button>
+          </div>
+        </Sheet>
+      )}
+    </>
   )
 }
 
-function MemberCard({ info, person, busy, change }: Changes & { info: PublicProfile; person?: Member }) {
+function MemberCard({ info, person, ...changes }: Changes & { info: PublicProfile; person?: Member }) {
   return (
     <section className="card member-card" aria-label="Публичный профиль">
       <div className="post-author">
@@ -54,7 +110,7 @@ function MemberCard({ info, person, busy, change }: Changes & { info: PublicProf
         <div className="grow">
           <h2>{info.name}</h2>
           <small>{identity(info.id)}</small>
-          {person && relationship(person) && (
+          {person && !changes.failures[person.id] && relationship(person) && (
             <small className="community-status">{relationship(person)}</small>
           )}
         </div>
@@ -74,7 +130,7 @@ function MemberCard({ info, person, busy, change }: Changes & { info: PublicProf
         </div>
       </dl>
       {person ? (
-        <Follow person={person} busy={busy} change={change} />
+        <Follow person={person} {...changes} />
       ) : (
         <small className="preview-hint">
           <Eye size={18} />
@@ -88,8 +144,7 @@ function MemberCard({ info, person, busy, change }: Changes & { info: PublicProf
 function Person({
   person,
   open,
-  busy,
-  change,
+  ...changes
 }: Changes & { person: Member; open: (id: Account, source: HTMLButtonElement) => void }) {
   return (
     <article aria-label={person.name}>
@@ -104,10 +159,12 @@ function Person({
         <span className="grow">
           <strong>{person.name}</strong>
           <small>{identity(person.id)}</small>
-          {relationship(person) && <small className="community-status">{relationship(person)}</small>}
+          {!changes.failures[person.id] && relationship(person) && (
+            <small className="community-status">{relationship(person)}</small>
+          )}
         </span>
       </button>
-      <Follow person={person} busy={busy} change={change} />
+      <Follow person={person} {...changes} />
     </article>
   )
 }
@@ -161,9 +218,8 @@ function MyNumber({ number }: { number: string }) {
 function People({
   space,
   people,
-  busy,
-  change,
   open,
+  ...changes
 }: Changes & {
   space: Account
   people: Member[]
@@ -187,7 +243,7 @@ function People({
   )
   const matches = found.filter(groups[group])
   const outside = value && found.length > 0 && !matches.length
-  const one = value && matches.length === 1 ? matches[0] : undefined
+  const one = value && matches.length === 1 && !changes.failures[matches[0].id] ? matches[0] : undefined
 
   if (!people.length)
     return (
@@ -239,7 +295,7 @@ function People({
       {matches.length ? (
         <div className="community-list">
           {matches.map((person) => (
-            <Person key={person.id} person={person} busy={busy} change={change} open={open} />
+            <Person key={person.id} person={person} {...changes} open={open} />
           ))}
         </div>
       ) : (
@@ -340,9 +396,13 @@ export function Community({
   const [error, setError] = useState<{ message: string; refresh: boolean }>()
   const [unchecked, setUnchecked] = useState<SupportFailure>()
   const [unverified, setUnverified] = useState<Record<string, PostFailure>>({})
-  const postPlace = useRef<BrowsePlace>(undefined)
-  const checkPublications = useRef(false)
+  const [failures, setFailures] = useState<Record<string, string>>({})
+  const placeToRestore = useRef<BrowsePlace>(undefined)
+  const checkPlan = useRef(false)
+  const checkFriends = support && data?.people.some((p) => failures[p.id] && groups.Друзья(p))
   const inlineCheck =
+    checkFriends ||
+    ((profile || section === 'people') && data?.people.some((p) => failures[p.id])) ||
     (unchecked && support) ||
     ((profile || section !== 'people') && data?.posts.some((post) => unverified[post.id]))
   const [busy, setBusy] = useState(false)
@@ -354,17 +414,45 @@ export function Community({
   }, [data, ready])
 
   useLayoutEffect(() => {
-    restorePlace(postPlace.current)
-    postPlace.current = undefined
+    restorePlace(placeToRestore.current)
+    placeToRestore.current = undefined
   }, [snapshot])
+
+  async function changeFollow(person: Member, mode: 'toggle' | 'verify') {
+    const verify = mode === 'verify'
+    // The row may disappear from "Friends" or "Following". Anchor the name,
+    // not the next person's follow button.
+    const place =
+      !profile && (person.following || verify)
+        ? rememberPlace(document.getElementById('person-' + person.id))
+        : undefined
+    placeToRestore.current = place
+    const state = await update(
+      verify
+        ? undefined
+        : {
+            type: 'follow',
+            target: person.id,
+            following: !person.following,
+          },
+    )
+    if (!state && placeToRestore.current === place) placeToRestore.current = undefined
+    if (state && (verify || person.following)) {
+      const current = state.people.find((p) => p.id === person.id)
+      if (current?.following) notify(current.followsYou ? 'Вы друзья' : 'Вы подписаны')
+      else notify(person.following ? 'Подписка снята' : 'Вы не подписаны')
+    }
+    return !!state
+  }
+  const changes = { busy, failures, change: changeFollow }
 
   const changePost: PostInteraction = async (post, button, action) => {
     const own = post.author === space
     // On removal focus the neighbouring article, never its delete button.
     const place = rememberPlace(own ? button.closest('article') : action ? undefined : button)
-    postPlace.current = place
+    placeToRestore.current = place
     const state = await update(action)
-    if (!state && postPlace.current === place) postPlace.current = undefined
+    if (!state && placeToRestore.current === place) placeToRestore.current = undefined
     if (state && own)
       notify(
         state.posts.some((p) => p.id === post.id)
@@ -414,21 +502,34 @@ export function Community({
       const changedPlan = action?.type === 'withdraw' || action?.type === 'follow'
       if (changedPlan) refreshPlan()
       if (sequence.current !== id) return
-      if (!changedPlan && (checkPublications.current || (state.support && state.support.day !== today)))
+      if (!changedPlan && (checkPlan.current || (state.support && state.support.day !== today)))
         refreshPlan()
-      checkPublications.current = false
+      checkPlan.current = false
       setSnapshot({ ...state, supportUntil })
       setUnchecked(undefined)
       setUnverified({})
+      setFailures({})
       setError(undefined)
       return state
     } catch (e) {
       if (sequence.current !== id) return
       if (e instanceof PhoneAccessError && expired) return expired()
+      if (action?.type === 'follow') {
+        // A lost response can change both friend suggestions and private support.
+        checkPlan.current = true
+        const message =
+          e instanceof OfflineError
+            ? 'Нет связи с Mac. Проверьте, ' +
+              (action.following ? 'сохранилась ли подписка.' : 'удалось ли отписаться.')
+            : (e as Error).message
+        setFailures((prev) => ({ ...prev, [action.target]: message }))
+        setError(undefined)
+        return
+      }
       if (action?.type === 'withdraw') {
         // A lost response can leave the plan's publishedResult flag stale.
         // The next successful read also refreshes eligibility to share.
-        checkPublications.current = true
+        checkPlan.current = true
         const message =
           e instanceof OfflineError
             ? 'Нет связи с Mac. Запись может быть видна другим. Обновите ленту для проверки.'
@@ -536,11 +637,18 @@ export function Community({
             <Send size={17} /> Поделиться достижением
           </button>
         )}
-      {info && <MemberCard info={info} person={person} busy={busy} change={update} />}
+      {info && <MemberCard info={info} person={person} {...changes} />}
+      {checkFriends && (
+        <VerifyChange
+          message="Обновите подписки, чтобы проверить, доступна ли личная поддержка."
+          busy={busy}
+          refresh={async () => !!(await update())}
+        />
+      )}
       {data && support && (
         <Support
           key={today}
-          people={data.people}
+          people={data.people.filter((p) => !failures[p.id])}
           support={support}
           busy={busy || !!unchecked}
           unchecked={unchecked}
@@ -551,7 +659,13 @@ export function Community({
       )}
       {snapshot && section === 'people' && (
         <div hidden={!!profile || !data}>
-          <People space={space} people={snapshot.people} busy={busy} change={update} open={open} />
+          <People
+            space={space}
+            people={snapshot.people}
+            {...changes}
+            failures={profile ? {} : failures}
+            open={open}
+          />
           <button className="secondary rank-link" onClick={ranking}>
             Рейтинг дисциплины
           </button>

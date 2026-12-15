@@ -162,6 +162,7 @@ export async function checkReactions(browser: Browser, snap: (p: Page, name: str
     await post.getByRole('button', { name: 'Профиль · Маша' }).tap()
     await p.getByRole('region', { name: 'Публичный профиль' }).waitFor()
     await tap('Отписаться')
+    await tap('Подтвердить отписку')
     await p.getByRole('button', { name: 'Подписаться', exact: true }).waitFor()
     await react('Браво').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await author.social({ type: 'withdraw', post: initial.id })

@@ -162,11 +162,21 @@
 .community-list .post-author {
   flex-basis: 9.5rem;
 }
-.community-list button:not(.post-author) {
+.community-list article > button:not(.post-author) {
   min-height: 44px;
   margin-left: auto;
   font-size: 0.8125rem;
   padding-inline: 12px;
+}
+.community-list article > .alert {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.unfollow {
+  overflow-wrap: anywhere;
+}
+.unfollow .text-button {
+  min-height: 44px;
 }
 .avatar-choice {
   gap: 12px;

@@ -161,6 +161,7 @@ export async function checkWelcome(browser: Browser, snap: (p: Page, name: strin
       await profile.getByText('Вы друзья').waitFor()
       if (width === 375) {
         await tap('Отписаться')
+        await tap('Подтвердить отписку')
         await button('Подписаться').waitFor()
         await tap('Назад')
         await button('Найти общий челлендж').waitFor()

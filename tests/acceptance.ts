@@ -274,6 +274,7 @@ async function checkConnections(phones: Page[], owners: string[], returning: boo
     if (returning) {
       await person.getByText(i ? 'Вы подписаны' : 'Вы друзья').waitFor()
       await person.getByRole('button', { name: 'Отписаться' }).tap()
+      if (i === 0) await tap(phone, 'Подтвердить отписку')
       await person.getByRole('button', { name: 'Подписаться' }).waitFor()
     } else {
       if (i === 1) await person.getByText('Подписан на вас').waitFor()

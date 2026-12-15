@@ -356,7 +356,7 @@ export function VerifyChange({
   return (
     <div role="alert" className="alert" ref={alert}>
       <span id={description}>
-        {failed ? 'Проверить пока не удалось. Проверьте Wi-Fi и обновите ленту.' : message}
+        {failed ? 'Проверить пока не удалось. Проверьте Wi-Fi и нажмите «Обновить».' : message}
       </span>
       <button
         className="retry"
