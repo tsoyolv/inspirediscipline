@@ -14,6 +14,7 @@ import {
 } from '../shared/community.js'
 import { Avatar, completionText, formatPlanDate, Icon, keepInView, VerifyChange } from './ui.js'
 import { ReceivedThanks } from './Gratitude.js'
+import { FeedList, type FeedEntry } from './FeedList.js'
 
 export interface Ideas {
   has: (post: string) => boolean
@@ -310,6 +311,7 @@ function PostActions({
 
 export function Feed({
   data,
+  entries,
   unverified,
   space,
   name,
@@ -325,6 +327,7 @@ export function Feed({
   ideas,
 }: {
   data: CommunityState
+  entries?: FeedEntry[]
   unverified: Record<string, PostFailure>
   space: Account
   name: string
@@ -374,7 +377,7 @@ export function Feed({
   const preview = data.profile?.id === space
   const peopleById = new Map(data.people.map((person) => [person.id, person]))
   return (
-    <section className="stack" aria-label="Достижения">
+    <FeedList entries={entries}>
       {data.posts.map((post) => {
         const own = post.author === space
         const person =
@@ -440,6 +443,6 @@ export function Feed({
           </article>
         )
       })}
-    </section>
+    </FeedList>
   )
 }

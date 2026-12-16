@@ -19,6 +19,7 @@ import { checkInviteOutcome } from './invite-outcome-browser.js'
 import { checkMembers } from './member-browser.js'
 import { checkFriends } from './friends-browser.js'
 import { checkSupport } from './support-browser.js'
+import { checkFeedUpdates } from './feed-updates-browser.js'
 import { checkReactions } from './reactions-browser.js'
 import { checkWithdrawal } from './withdrawal-browser.js'
 import { checkHabitPosts } from './habit-posts-browser.js'
@@ -77,6 +78,7 @@ try {
   await checkMembers(browser, snap)
   await checkFriends(browser, snap)
   await checkSupport(browser, snap)
+  await checkFeedUpdates(browser, snap)
   await checkReactions(browser, snap)
   await checkWithdrawal(browser, snap)
   await checkHabitPosts(browser, snap)

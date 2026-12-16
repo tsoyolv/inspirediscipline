@@ -161,6 +161,7 @@ export function Support(options: Options) {
           <article
             className={sent ? 'support-message support-mine' : 'support-message'}
             id={'support-' + id}
+            tabIndex={-1}
             key={id}
             aria-label={sent ? 'Моя просьба' : 'Просьба друга'}
           >

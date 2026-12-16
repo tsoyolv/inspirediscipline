@@ -409,6 +409,25 @@ export function Community({
   const placeToRestore = useRef<BrowsePlace>(undefined)
   const checkPlan = useRef(false)
   const checkFriends = support && data?.people.some((p) => failures[p.id] && groups.Друзья(p))
+  const entries =
+    !profile && section === 'feed' && data
+      ? [
+          ...(support?.requests ?? [])
+            .filter((r) => !failures[r.peer] && (!r.sent || r.reply))
+            .map((r) => ({
+              id: 'support-' + r.id,
+              label: r.sent ? 'Ответ друга' : !r.reply ? 'Просьба друга' : undefined,
+            })),
+          ...invitations.map((c, i) => ({
+            id: 'created-' + c.id,
+            label: i === 0 ? 'Новый челлендж' : undefined,
+          })),
+          ...data.posts.map((post, i) => ({
+            id: 'publication-' + post.id,
+            label: i === 0 && post.author !== space ? 'Новая запись' : undefined,
+          })),
+        ]
+      : undefined
   const inlineCheck =
     checkFriends ||
     ((profile || section === 'people') && data?.people.some((p) => failures[p.id])) ||
@@ -733,6 +752,7 @@ export function Community({
             <Feed
               key={profile ?? section}
               data={data}
+              entries={entries}
               unverified={unverified}
               ideas={ideas}
               busy={busy}
