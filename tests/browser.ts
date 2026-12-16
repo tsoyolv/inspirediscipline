@@ -15,6 +15,7 @@ import { checkGratitude } from './gratitude-browser.js'
 import { checkDiscovery } from './discovery-browser.js'
 import { checkResume } from './resume-browser.js'
 import { checkProfiles } from './profiles-browser.js'
+import { checkInviteOutcome } from './invite-outcome-browser.js'
 import { checkMembers } from './member-browser.js'
 import { checkFriends } from './friends-browser.js'
 import { checkSupport } from './support-browser.js'
@@ -257,6 +258,7 @@ try {
   await checkSchedule(browser, snap)
   await checkResume(browser, snap)
   await checkProfiles(browser, snap)
+  await checkInviteOutcome(browser, snap)
   await checkSignOut(browser, snap)
   await checkMobile(browser, snap)
   await checkMarks(browser, snap)

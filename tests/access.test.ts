@@ -85,6 +85,51 @@ test('После потери ответа вход может завершит�
   }
 })
 
+test('На Mac виден результат только выбранного QR, без данных входа и без повторной выдачи', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, today)
+    const outcome = async (invite: Invitation) => (await directory(db, invite.id)).outcome
+    const first = await issue(db, links, { name: 'Лена' })
+    const other = await issue(db, links, { name: 'Лена' })
+    assert.equal(await outcome(first), undefined)
+    const renewed = await issue(db, links, { owner: first.profile.id })
+    assert.equal(await outcome(first), 'replaced')
+    assert.equal(await outcome(renewed), undefined)
+    assert.equal(await outcome(other), undefined)
+    await assert.rejects(login(db, code(first)), AccessDenied)
+    const input = { ...code(renewed, 1), attempt: 'a'.repeat(32) }
+    await login(db, input)
+    assert.equal(await outcome(renewed), 'used')
+    // Checking a receipt never confirms delivery or changes a phone session.
+    const recovered = await login(db, input)
+    const read = authorize(auth(recovered), recovered.owner)
+    assert.equal((await execute(db, today, read)).space, first.profile.id)
+    await db.transaction((q) => revoke(q, auth(recovered)))
+    assert.equal(await outcome(renewed), 'used')
+    assert.equal(await outcome(first), 'replaced')
+    await db.transaction(async (q) => {
+      const receipts = await q('SELECT * FROM yd_invite_status')
+      assert.deepEqual(Object.keys(receipts[0]).sort(), ['expires', 'id', 'outcome'])
+      await q('UPDATE yd_invite_status SET expires=$1 WHERE id=$2', [Date.now() - 1, first.id])
+      await q('UPDATE yd_invites SET expires=0 WHERE id=$1', [other.id])
+    })
+    assert.equal(await outcome(other), 'expired')
+    await assert.rejects(login(db, code(other)), AccessDenied)
+    await issue(db, links, { owner: 'personal' })
+    assert.equal(await outcome(other), 'expired')
+    assert.equal(await outcome(first), 'replaced')
+    await assert.rejects(directory(db, 'invalid'), Invalid)
+    assert.equal((await directory(db)).outcome, undefined)
+    await db.transaction((q) => q('UPDATE yd_invite_status SET expires=0'))
+    assert.equal(await outcome(renewed), 'unknown')
+    await issue(db, links, { owner: 'personal' })
+    assert.equal((await db.transaction((q) => q('SELECT * FROM yd_invite_status'))).length, 1)
+  } finally {
+    await db.close()
+  }
+})
+
 test('Повтор выдачи приглашения после потери ответа заменяет только код', async () => {
   const db = await connect('memory://')
   try {

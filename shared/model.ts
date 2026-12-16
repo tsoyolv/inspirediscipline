@@ -35,6 +35,7 @@ export type Account = 'personal' | `user-${string}`
 export type Space = 'demo' | Account
 export type Profile = { id: Account; name: string }
 export type Invitation = { profile: Profile; links: string[]; expires: number; id: string }
+export type InviteOutcome = 'used' | 'replaced' | 'expired' | 'unknown'
 export type Session = { owner: Account; token: string; expires: number }
 export type Reward = 3 | 6 | 9
 export interface Plan {

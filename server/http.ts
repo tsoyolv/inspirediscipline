@@ -96,7 +96,10 @@ export function createApp(
         if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)
           return json(403, { error: 'Только локальный доступ' })
         if (route === '/api/phone' && req.method === 'GET')
-          return json(200, { available: !!access.links?.length, ...(await directory(db)) })
+          return json(200, {
+            available: !!access.links?.length,
+            ...(await directory(db, url.searchParams.get('invite'))),
+          })
         if (route === '/api/invites' && req.method === 'POST')
           return json(200, await issue(db, access.links ?? [], await body(req)))
       } else if (req.method === 'POST') {

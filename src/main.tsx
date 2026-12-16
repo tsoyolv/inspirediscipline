@@ -1175,7 +1175,10 @@ function App({
             />
           )}
           {modal.type === 'phone' && (
-            <Phone demoOwner={socialDemo && state.space === 'personal' ? state.name : undefined} />
+            <Phone
+              close={close}
+              demoOwner={socialDemo && state.space === 'personal' ? state.name : undefined}
+            />
           )}
           {modal.type === 'thanks' && (
             <ThanksPreview

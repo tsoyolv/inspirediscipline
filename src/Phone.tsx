@@ -1,7 +1,7 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ChevronDown, QrCode, UserPlus } from 'lucide-react'
-import type { Invitation, Profile, Session } from '../shared/model.js'
+import { CheckCircle2, ChevronDown, Clock3, QrCode, UserPlus } from 'lucide-react'
+import type { Invitation, InviteOutcome, Profile, Session } from '../shared/model.js'
 import { call, OfflineError, requestId } from './api.js'
 import {
   notifySignOut,
@@ -14,9 +14,19 @@ import {
   type TabSession,
 } from './session.js'
 
-type Directory = { profiles: Profile[]; available: boolean; active: string[] }
+type Directory = { profiles: Profile[]; available: boolean; active: string[]; outcome?: InviteOutcome }
 
-export function Phone({ demoOwner }: { demoOwner?: string }) {
+const outcomes = {
+  used: [
+    'Код использован',
+    'Если на телефоне открылся план, можно закрыть это окно. При обрыве связи нажмите «Повторить» в той же вкладке телефона.',
+  ],
+  replaced: ['Код заменён', 'Для этого профиля уже выдали новый код. Используйте последний.'],
+  expired: ['Срок действия кода истёк', 'Получите новый код для выбранного профиля.'],
+  unknown: ['Код больше не действует', 'Если вход не удался, получите новый код.'],
+}
+
+export function Phone({ demoOwner, close }: { demoOwner?: string; close: () => void }) {
   const ownerLabel = demoOwner || 'Мой телефон'
   const [directory, setDirectory] = useState<Directory>()
   const [choice, choose] = useState('personal')
@@ -25,7 +35,7 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
   const [issue, setIssue] = useState<Invitation>()
   const [error, setError] = useState('')
   const [unavailable, setUnavailable] = useState('')
-  const [ended, setEnded] = useState(false)
+  const [ended, setEnded] = useState<InviteOutcome>()
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
   const picker = useRef<HTMLSpanElement>(null)
@@ -44,12 +54,12 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
     const load = async () => {
       const n = ++version
       try {
-        const data = await call<Directory>('phone')
+        const data = await call<Directory>(issue ? 'phone?invite=' + issue.id : 'phone')
         if (!current || version !== n) return
         setDirectory(data)
         setUnavailable('')
         if (issue && !data.active.includes(issue.id)) {
-          setEnded(true)
+          setEnded(data.outcome ?? 'unknown')
           setIssue(undefined)
         }
       } catch (e) {
@@ -58,11 +68,12 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
     }
     load()
     const { stop } = watchForeground(load)
-    const timer = issue
+    // Hide the QR at its deadline even when offline. A successful scan
+    // just before the deadline can still be confirmed by the next Mac read.
+    const timer = issue?.links.length
       ? window.setTimeout(
           () => {
-            setEnded(true)
-            setIssue(undefined)
+            setIssue((old) => (old?.id === issue.id ? { ...old, links: [] } : old))
           },
           Math.max(0, issue.expires - Date.now()),
         )
@@ -82,7 +93,7 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
 
   async function generate() {
     setBusy(true)
-    setEnded(false)
+    setEnded(undefined)
     setIssue(undefined)
     setError('')
     try {
@@ -111,12 +122,17 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
       ? [...profiles, issue.profile]
       : profiles
   const recipient = recipients.find((p) => p.id === choice)
+  const done = ended === 'used' || ended === 'replaced'
+  const visible = !!issue?.links.length
   return (
     <form
       className="stack"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!busy) generate()
+        if (!busy) {
+          if (done) close()
+          else generate()
+        }
       }}
     >
       {(error || unavailable) && <p role="alert">{error || unavailable}</p>}
@@ -151,7 +167,7 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
                 value={choice}
                 disabled={busy}
                 onChange={(e) => {
-                  setEnded(false)
+                  setEnded(undefined)
                   setIssue(undefined)
                   setError('')
                   choose(e.target.value)
@@ -181,7 +197,7 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
               />
             </label>
           )}
-          {!issue && (
+          {!issue && !ended && (
             <p>
               {choice === 'personal'
                 ? demoOwner
@@ -193,11 +209,16 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
             </p>
           )}
           {ended && (
-            <p className="code-ended" role="status">
-              Код больше не действует. Если вход не удался, получите новый код.
-            </p>
+            <div className={'code-ended ' + ended} role="status">
+              <strong>
+                {ended === 'used' ? <CheckCircle2 size={20} /> : <Clock3 size={20} />}
+                {outcomes[ended][0]}
+              </strong>
+              <p>{outcomes[ended][1]}</p>
+            </div>
           )}
-          {issue && (
+          {issue && !visible && <p role="status">Проверяем, успели ли использовать код…</p>}
+          {issue && visible && (
             <>
               {issue.links.map((link, index) => (
                 <div className="qr" key={link} ref={index === 0 ? firstCode : undefined}>
@@ -230,8 +251,15 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
               </p>
             </>
           )}
+          {done && (
+            <button className="primary" type="submit">
+              Готово
+            </button>
+          )}
           <button
-            className={issue ? 'secondary' : 'primary'}
+            type={done ? 'button' : 'submit'}
+            onClick={done ? generate : undefined}
+            className={visible || done ? 'secondary' : 'primary'}
             disabled={busy || (creating && !name.trim())}
           >
             {creating ? <UserPlus size={19} /> : <QrCode size={19} />}
@@ -239,11 +267,11 @@ export function Phone({ demoOwner }: { demoOwner?: string }) {
               ? 'Готовим код…'
               : creating
                 ? 'Создать приглашение'
-                : issue
+                : visible
                   ? 'Обновить QR-код'
                   : 'Получить QR-код'}
           </button>
-          {!issue && (
+          {!issue && !ended && (
             <small>Код действует 10 минут. Новый код заменит предыдущий для этого профиля.</small>
           )}
         </>

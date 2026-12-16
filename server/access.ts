@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import type { Account, Invitation, Profile, Session, Space } from '../shared/model.js'
+import type { Account, Invitation, InviteOutcome, Profile, Session, Space } from '../shared/model.js'
 import { activateMember, type Database, type Query } from './db.js'
 import { Invalid } from './service.js'
 
@@ -14,15 +14,29 @@ const bearer = (header?: string) => header?.match(/^Bearer ([\w-]{43})$/)?.[1]
 
 export class AccessDenied extends Error {}
 
-export function directory(db: Database) {
-  return db.transaction(async (q) => ({
-    profiles: await q<Profile>(
+const inviteLifetime = 10 * 60_000
+
+export function directory(db: Database, watching?: string | null) {
+  return db.transaction(async (q) => {
+    const now = Date.now()
+    const profiles = await q<Profile>(
       "SELECT id,name FROM yd_profiles WHERE id LIKE 'user-%' ORDER BY name,id",
-    ),
-    active: (await q<{ id: string }>('SELECT id FROM yd_invites WHERE expires > $1', [Date.now()])).map(
+    )
+    const active = (await q<{ id: string }>('SELECT id FROM yd_invites WHERE expires > $1', [now])).map(
       (r) => r.id,
-    ),
-  }))
+    )
+    if (!watching || active.includes(watching.toLowerCase())) return { profiles, active }
+    if (!z.uuid().safeParse(watching).success) throw new Invalid('Неверный номер приглашения')
+    // A code can disappear on redemption, expiry cleanup or replacement.
+    // Preserve the actual outcome even when the Mac tab wakes after expiry.
+    const [status] = await q<{ outcome: InviteOutcome }>(
+      `SELECT COALESCE(s.outcome, CASE WHEN i.id IS NULL THEN 'replaced' ELSE 'expired' END) AS outcome
+       FROM yd_invite_status s LEFT JOIN yd_invites i ON i.id=s.id
+       WHERE s.id=$1 AND s.expires > $2`,
+      [watching, now - inviteLifetime],
+    )
+    return { profiles, active, outcome: status?.outcome ?? 'unknown' }
+  })
 }
 
 export async function issue(db: Database, links: string[], input: unknown): Promise<Invitation> {
@@ -46,15 +60,21 @@ export async function issue(db: Database, links: string[], input: unknown): Prom
     const token = secret()
     const id = randomUUID()
     const now = Date.now()
-    const expires = now + 10 * 60_000
+    const expires = now + inviteLifetime
     await q('DELETE FROM yd_sessions WHERE expires <= $1', [now])
-    await q('DELETE FROM yd_invites WHERE expires <= $1', [now])
+    await q('DELETE FROM yd_invite_status WHERE expires <= $1', [now - inviteLifetime])
+    await q(
+      `WITH expired AS (DELETE FROM yd_invites WHERE expires <= $1 RETURNING id)
+       UPDATE yd_invite_status SET outcome='expired' WHERE id IN (SELECT id FROM expired)`,
+      [now],
+    )
     // All network addresses share one ticket. Reissuing only replaces this profile's ticket.
     await q(
       `INSERT INTO yd_invites (digest,id,owner,expires) VALUES ($1,$2,$3,$4)
       ON CONFLICT (owner) DO UPDATE SET digest=EXCLUDED.digest, id=EXCLUDED.id, expires=EXCLUDED.expires`,
       [digest(token), id, profile.id, expires],
     )
+    await q('INSERT INTO yd_invite_status (id,expires) VALUES ($1,$2)', [id, expires])
     return { profile, id, expires, links: links.map((link) => link + '#invite=' + token) }
   })
 }
@@ -81,8 +101,8 @@ export async function login(db: Database, input: unknown, previous?: string): Pr
   return db.transaction(async (q) => {
     const now = Date.now()
     const token = secret()
-    const [ticket] = await q<{ owner: Account }>(
-      'DELETE FROM yd_invites WHERE digest=$1 AND expires>$2 RETURNING owner',
+    const [ticket] = await q<{ owner: Account; id: string }>(
+      'DELETE FROM yd_invites WHERE digest=$1 AND expires>$2 RETURNING owner,id',
       [digest(invitation), now],
     )
     if (!ticket) {
@@ -97,6 +117,7 @@ export async function login(db: Database, input: unknown, previous?: string): Pr
       if (!pending) throw new AccessDenied(invalid)
       return { owner: pending.owner, token, expires: Number(pending.expires) }
     }
+    await q("UPDATE yd_invite_status SET outcome='used' WHERE id=$1", [ticket.id])
     if (previous) await revoke(q, previous)
     await activateMember(q, ticket.owner)
     const expires = now + 7 * 86400_000

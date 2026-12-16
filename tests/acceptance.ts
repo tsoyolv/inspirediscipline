@@ -768,7 +768,8 @@ async function checkOwner(mac: Page, phones: Page[], local: string, origin: stri
     const link = await getCode(mac, origin)
     await scan(p, link)
     await mac.locator('.qr svg').waitFor({ state: 'hidden' })
-    await button(mac, 'Закрыть').click()
+    await mac.getByRole('dialog').getByText('Код использован').waitFor()
+    await button(mac, 'Готово').click()
     return link
   }
   const saved: string[] = []
@@ -902,7 +903,8 @@ async function checkWalkthrough(
     const guest = await invite(mac, origin, people[0])
     await scan(phone, guest.link)
     await mac.locator('.qr svg').waitFor({ state: 'hidden' })
-    await click('Закрыть')
+    await mac.getByRole('dialog').getByText('Код использован').waitFor()
+    await click('Готово')
     const welcome = phone.getByRole('region', { name: 'Начать вместе' })
     await welcome.getByText('Владелец Mac · Вы уже друзья').waitFor()
     await welcome.getByText(habit, { exact: true }).waitFor()

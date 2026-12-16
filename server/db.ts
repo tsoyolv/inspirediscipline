@@ -137,6 +137,11 @@ export async function initialize(db: Database, today: string) {
       digest text PRIMARY KEY, id uuid NOT NULL UNIQUE,
       owner text NOT NULL UNIQUE REFERENCES yd_profiles, expires bigint NOT NULL
     )`)
+    // Short-lived Mac feedback only. No account, token or session data.
+    await q(`CREATE TABLE IF NOT EXISTS yd_invite_status (
+      id uuid PRIMARY KEY, expires bigint NOT NULL,
+      outcome text CHECK (outcome IN ('used','expired'))
+    )`)
     await q(`CREATE TABLE IF NOT EXISTS yd_sessions (
       digest text PRIMARY KEY, owner text NOT NULL REFERENCES yd_profiles, expires bigint NOT NULL
     )`)

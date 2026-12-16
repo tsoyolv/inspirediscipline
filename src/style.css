@@ -1910,6 +1910,18 @@ main > .alert {
 }
 .code-ended {
   border-radius: 12px;
-  padding: 12px;
+  padding: 16px;
   background: var(--subtle);
+}
+.code-ended strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.code-ended.used {
+  background: var(--mint);
+}
+.code-ended.used strong {
+  color: #11624e;
 }
