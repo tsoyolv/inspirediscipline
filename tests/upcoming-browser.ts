@@ -143,6 +143,7 @@ export async function checkUpcoming(browser: Browser, snap: (p: Page, name: stri
         await p.getByRole('checkbox', { name: title, exact: true, checked: true }).waitFor()
         assert.deepEqual(writes, ['create', 'mark'])
       } finally {
+        await p.unrouteAll({ behavior: 'wait' })
         await p.close()
       }
     }

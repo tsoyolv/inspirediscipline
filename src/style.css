@@ -285,6 +285,21 @@ header {
   min-height: 44px;
   gap: 5px;
 }
+.personal-entry {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 0.875rem;
+  font-weight: 750;
+  color: #116951;
+  background: var(--paper);
+}
 .heading {
   align-items: start;
   flex-direction: column;
@@ -322,6 +337,8 @@ header {
   line-height: 1.4;
   min-height: 36px;
   padding-block: 8px;
+  padding-right: 19px;
+  text-wrap: balance;
   font-weight: 580;
   color: var(--muted);
 }
@@ -329,7 +346,10 @@ header {
   text-transform: uppercase;
 }
 .calendar svg {
-  margin-left: 5px;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .calendar input {
   position: absolute;
@@ -1316,20 +1336,16 @@ input::-webkit-date-and-time-value {
   border: 1px solid #f4d0c8;
 }
 main > .alert {
-  position: fixed;
+  /* At the top of the plan the profile, feed and space switch must stay
+     reachable, including after a failed switch with enlarged text. */
+  position: sticky;
   top: calc(var(--safe-top) + 10px);
-  inset-inline: calc(var(--safe-side) + 12px);
-  margin: auto;
+  margin: 0 auto 12px;
   max-width: 580px;
 }
 .sheet > .alert {
   position: sticky;
   top: 8px;
-}
-main > .alert:has(.retry-action) {
-  position: sticky;
-  inset-inline: auto;
-  margin-bottom: 12px;
 }
 .alert:has(.retry) {
   container: retry / inline-size;
@@ -1520,6 +1536,25 @@ main > .alert:has(.retry-action) {
   .date-nav {
     margin-bottom: 0;
   }
+  /* Keep the calendar above the navigation on a rotated phone. */
+  header:has(.personal-entry) .heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  header:has(.personal-entry) .calendar {
+    min-height: 28px;
+    padding-block: 4px;
+  }
+  header:has(.personal-entry) .mobile-profile {
+    order: 1;
+    margin-left: 0;
+  }
+  .personal-entry {
+    width: auto;
+    gap: 5px;
+    padding-inline: 9px;
+  }
   .dashboard {
     gap: 10px;
   }
@@ -1528,6 +1563,11 @@ main > .alert:has(.retry-action) {
   }
   .hero-copy {
     padding-block: 10px;
+  }
+  @media (max-height: 389px) {
+    .hero .bar {
+      margin-block: 4px 6px;
+    }
   }
 }
 @media (min-width: 900px) and (min-height: 500px), (min-width: 1100px) {
@@ -1544,6 +1584,9 @@ main > .alert:has(.retry-action) {
   .shell {
     max-width: none;
     padding-left: var(--rail);
+  }
+  .personal-entry {
+    width: auto;
   }
   aside {
     position: fixed;
@@ -1800,6 +1843,7 @@ main > .alert:has(.retry-action) {
   }
 }
 @media (hover: hover) {
+  .personal-entry:hover:enabled,
   .secondary:hover:enabled,
   .text-button:hover,
   nav button:hover,

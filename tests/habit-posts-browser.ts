@@ -80,8 +80,6 @@ export async function checkHabitPosts(browser: Browser, snap: (p: Page, name: st
       await r.getByRole('button', { name: 'Обновить сообщество' }).tap()
       await read
     }
-    await tap('Демо')
-    await tap('Открыть личный план')
     await p.locator('.item-open').filter({ hasText: plan.title }).tap()
     await tap('Изменить')
     await dialog.getByLabel('Название').fill(renamed)

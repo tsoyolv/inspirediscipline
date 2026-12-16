@@ -5,11 +5,13 @@ import type { Browser, Page } from 'playwright-core'
 import { issue } from '../server/access.js'
 import { connect, initialize, type Database } from '../server/db.js'
 import { createApp } from '../server/http.js'
+import { execute } from '../server/service.js'
+import { plan as habit } from './discipline-fixture.js'
 
 const origin = 'http://discipline.localhost'
 const day = '2026-12-14'
 const tap = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).tap()
-const plan = (p: Page) => p.getByRole('checkbox', { name: 'Стакан воды' })
+const plan = (p: Page) => p.getByRole('checkbox', { name: 'Личная привычка владельца' })
 const login = (p: Page) => p.getByRole('heading', { name: 'Вход по QR-коду' })
 
 async function duplicate(page: Page) {
@@ -88,6 +90,10 @@ export async function checkSignOut(browser: Browser, snap: (p: Page, name: strin
   const errors: string[] = []
   try {
     await initialize(db, day)
+    await execute(db, day, 'personal', {
+      type: 'create',
+      plan: { ...habit, title: 'Личная привычка владельца', date: day },
+    })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port

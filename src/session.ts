@@ -92,12 +92,14 @@ export function readPhoneLink() {
   return hash.startsWith('#invite=') ? hash.slice(8) : ''
 }
 
-// Each tab keeps its own choice, including QR logins without a document reload.
+// The Mac can show examples before opening personal data. A fresh owner QR
+// opens the same personal plan as the Mac, even if the Mac is showing examples.
+// An explicit choice still survives re-login in this tab.
 export const socialDemo = import.meta.env.MODE === 'social-demo'
 const chosen =
   storage('sessionStorage', 'space') ??
   storage('localStorage', 'space') ??
-  (socialDemo ? 'personal' : 'demo')
+  (local && !socialDemo ? 'demo' : 'personal')
 export let ownerSpace: 'personal' | 'demo' = chosen === 'personal' ? 'personal' : 'demo'
 storage('sessionStorage', 'space', ownerSpace)
 

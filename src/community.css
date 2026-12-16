@@ -11,6 +11,13 @@
   background: var(--mint);
   color: #116951;
 }
+/* Keep a long date alongside the feed and profile on small phones. */
+@media (max-width: 389px) {
+  .community-open {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
 /* A narrow Mac window also has the QR button next to the profile. */
 @media (min-width: 366px) and (max-width: 419px) {
   .community-open:has(+ .round) svg {

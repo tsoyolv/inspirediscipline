@@ -389,7 +389,12 @@ function App({
       if (sequence.current === id) {
         if (e instanceof PhoneAccessError && expired) return expired()
         const failure: Failure = {
-          message: (e as Error).message,
+          message:
+            switching && e instanceof ConnectionError
+              ? next === 'personal'
+                ? 'Нет связи с Mac. Пока открыто демо. Попробуйте перейти ещё раз.'
+                : 'Нет связи с Mac. Вы остались в личном плане.'
+              : (e as Error).message,
           refresh: !switching,
         }
         setError((prev) => (prev && !prev.refresh && !switching ? prev : failure))
@@ -944,6 +949,13 @@ function App({
             )}
             {profile}
           </div>
+          {day && state.space === 'demo' && (
+            <button className="personal-entry" disabled={busy} onClick={() => load('personal')}>
+              <UsersRound size={18} aria-hidden="true" />
+              Личный план и лента
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          )}
           <button className="primary desktop-only" onClick={create}>
             <Plus size={20} />
             {page === 'challenges' ? 'Создать челлендж' : 'Добавить'}

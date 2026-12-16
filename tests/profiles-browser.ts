@@ -204,10 +204,13 @@ async function phoneSessions(
       }
       // Route the emulated phone origin to a separate, key-protected loopback listener.
       const writes: number[] = []
+      const spaces: string[] = []
       let interrupted: 'before' | 'after' | undefined
       await p.route(origin + '/**', async (route) => {
         const request = route.request()
         const target = request.url().replace(origin, url)
+        const path = new URL(target)
+        if (path.pathname === '/api/state') spaces.push(path.searchParams.get('space') ?? '')
         const login = target.endsWith('/api/login')
         if (login && interrupted === 'before') return route.abort('failed')
         let response = await route.fetch({ url: target })
@@ -249,10 +252,14 @@ async function phoneSessions(
       // The first browser still holds the original attempt, even if storage is blocked.
       if (blocked) await p.goto(firstLink)
       else await p.keyboard.press('Enter')
-      await tap(p, 'Демо')
-      assert.equal(new URL(p.url()).hash, '')
-      await tap(p, 'Открыть личный план')
       await habit(p, true).waitFor()
+      assert.equal(new URL(p.url()).hash, '')
+      await p.getByRole('button', { name: 'Лента сообщества' }).waitFor()
+      assert.equal(await p.getByRole('button', { name: 'Демо', exact: true }).count(), 0)
+      assert.equal(spaces[0], 'personal')
+      assert.ok(!spaces.includes('demo'))
+      await snap(p, 'owner-personal-' + width)
+      assert.ok(await p.locator('.calendar').evaluate((el) => el.clientHeight <= 38))
       await tap(p, 'Добавить')
       const name = 'Прогулка после работы ' + width
       await p.getByLabel('Название').fill(name)
@@ -324,9 +331,32 @@ async function phoneSessions(
         await reloginOwner()
         assert.equal(await demo.count(), 1, 'После повторного входа должен открыться выбранный демоплан')
         assert.equal(await created.count(), 0)
-        await tap(p, 'Демо')
-        await tap(p, 'Открыть личный план')
+        await snap(p, 'owner-demo-' + width)
+        // A failed switch must leave both the selected plan and its saved choice intact.
+        await p.route(origin + '/api/state?space=personal', (route) => route.abort(), { times: 1 })
+        await tap(p, 'Личный план и лента')
+        await p.getByRole('alert').filter({ hasText: 'Пока открыто демо' }).waitFor()
+        assert.equal(await p.evaluate(() => sessionStorage.getItem('space')), 'demo')
+        assert.equal(await created.count(), 0)
+        await demo.waitFor()
+        await p.setViewportSize({ width: 320, height: 667 })
+        await p.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+        const switcher = p.getByRole('button', { name: 'Личный план и лента' })
+        assert.ok(
+          await switcher.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.getBoundingClientRect().right <= innerWidth &&
+              el.getBoundingClientRect().bottom <=
+                document.querySelector('nav')!.getBoundingClientRect().top,
+          ),
+        )
+        await tap(p, 'Личный план и лента')
         await created.waitFor()
+        await p.evaluate(() => (document.documentElement.style.fontSize = ''))
+        await p.setViewportSize({ width, height: 750 })
+        assert.equal(await p.evaluate(() => sessionStorage.getItem('space')), 'personal')
+        assert.equal(await p.getByRole('alert').count(), 0)
         await offlineLogout()
         await p.goto(renewed)
         await p.getByRole('alert').waitFor()
@@ -411,10 +441,8 @@ async function phoneSessions(
         await p.getByRole('heading', { name: /QR-код/ }).waitFor()
         await p.goto('about:blank')
         await p.goto(await invite())
-        await tap(p, 'Демо')
-        assert.equal(new URL(p.url()).hash, '')
-        await tap(p, 'Открыть личный план')
         await created.waitFor()
+        assert.equal(new URL(p.url()).hash, '')
         await offlineLogout()
       }
       await p.close()

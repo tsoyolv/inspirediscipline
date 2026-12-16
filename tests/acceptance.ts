@@ -781,10 +781,16 @@ async function checkOwner(mac: Page, phones: Page[], local: string, origin: stri
   for (const [i, p] of phones.entries()) {
     const first = i === 0
     const link = await signIn(p)
+    await button(p, 'Лента сообщества').waitFor()
+    await verifyPersonal(p)
+    await tap(p, 'Мой профиль')
+    await tap(p, 'Вернуться в демо')
     await p.getByRole('checkbox', { name: 'Стакан воды', checked: true }).waitFor()
     assert.equal(await p.getByRole('checkbox').count(), demo.items.length)
-    await tap(p, 'Демо')
-    await tap(p, 'Открыть личный план')
+    await tap(p, 'Личный план и лента')
+    await tap(p, 'Лента сообщества')
+    await button(p, 'Люди').waitFor()
+    await tap(p, 'Сегодня')
     if (first) await p.getByText('Пока нет дел').waitFor()
     await verifyPersonal(p)
     const name = first ? 'Утренняя прогулка' : 'Забрать посылку'
@@ -796,8 +802,7 @@ async function checkOwner(mac: Page, phones: Page[], local: string, origin: stri
     await p.getByRole('checkbox', { name, checked: true }).waitFor()
     saved.push(name)
     if (first) {
-      await button(mac, 'Мой профиль').click()
-      await button(mac, 'Открыть личный план').click()
+      await button(mac, 'Личный план и лента').click()
     } else {
       // The Mac already has the personal plan open when the second phone saves.
       await mac.evaluate(() => window.dispatchEvent(new Event('focus')))

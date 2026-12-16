@@ -81,8 +81,7 @@ export async function checkSupport(browser: Browser, snap: (p: Page, name: strin
       const button = (name: string) => p.getByRole('button', { name, exact: true })
       const tap = (name: string) => button(name).tap()
       if (writer) {
-        await tap('Демо')
-        await tap('Открыть личный план')
+        await p.getByRole('checkbox', { name: secret }).waitFor()
         await tap('Прогресс')
         await tap('Поддержка друзей')
       } else await tap('Лента сообщества')
