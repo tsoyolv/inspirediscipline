@@ -30,7 +30,7 @@ export function Challenges({
   refresh,
   unchecked,
 }: Actions & {
-  unchecked: string[]
+  unchecked: ReadonlyMap<string, string>
   act: (a: Action) => void
   editDraft: (draft?: LocalChallenge) => void
   board?: CatalogFilter
@@ -45,7 +45,8 @@ export function Challenges({
   const complete = state.items.filter((i) => i.challenge && !i.archived && finished(i))
   const taken = new Set(state.items.map((i) => i.challenge))
   const available = catalog.filter((c) => !taken.has(c.id))
-  const drafts = state.challenges.filter((c) => !c.published)
+  // Until verified, a publication belongs in the check prompt, not among private drafts.
+  const drafts = state.challenges.filter((c) => !c.published && !unchecked.has(c.id))
   const published = state.challenges.filter(
     (c) => c.published && c.audience === 'private' && !taken.has(c.id),
   )

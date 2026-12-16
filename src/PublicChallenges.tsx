@@ -122,7 +122,7 @@ export function PublicBoard({
   refresh,
   create,
 }: {
-  unchecked: string[]
+  unchecked: ReadonlyMap<string, string>
   state: State
   filter: CatalogFilter
   change: (filter: CatalogFilter) => void
@@ -253,8 +253,8 @@ export function PublicBoard({
                 )}
                 <div className="split roster-count">
                   <UsersRound size={17} />
-                  {unchecked.includes(c.id) ? (
-                    <span>Участие нужно проверить</span>
+                  {unchecked.has(c.id) ? (
+                    <span>Статус пока неизвестен</span>
                   ) : (
                     <>
                       <span className="grow">
@@ -271,7 +271,7 @@ export function PublicBoard({
                   id={'conditions-' + c.id}
                   onClick={(event) => show(c.id, event.currentTarget)}
                 >
-                  Условия и участники
+                  {unchecked.get(c.id) ?? 'Условия и участники'}
                 </button>
               </article>
             )

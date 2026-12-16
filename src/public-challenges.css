@@ -199,16 +199,16 @@
 .participation button {
   min-height: 44px;
 }
-.participation-check {
+.challenge-check {
   overflow-wrap: anywhere;
 }
-.participation-check .save-action {
+.challenge-check .save-action {
   gap: 12px;
 }
-.participation-check .primary {
+.challenge-check .primary {
   padding: 9px 14px;
 }
-.participation-check .check-result {
+.challenge-check .check-result {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -225,12 +225,12 @@
 .check-result p {
   color: var(--text);
 }
-.membership-reminder,
-.participation-check .check-result.pending {
+.challenge-reminder,
+.challenge-check .check-result.pending {
   color: #804512;
   background: #fff1df;
 }
-.membership-reminder {
+.challenge-reminder {
   display: block;
   width: 100%;
   min-height: 46px;

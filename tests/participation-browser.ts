@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { issue } from '../server/access.js'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
-import { day, participant } from './discipline-fixture.js'
+import { day, participant, plan } from './discipline-fixture.js'
 
 export async function checkParticipation(browser: Browser, snap: (p: Page, n: string) => Promise<void>) {
   const db = await connect('memory://')
@@ -21,7 +21,12 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     const author = await participant(db)
     const reader = await participant(db, 'Анна')
     const title = 'Утренняя прогулка'
-    const challenge = await author.publish(title)
+    const spec = {
+      plan: { ...plan, title, icon: 'walk' },
+      description: 'Пройтись утром 15 минут',
+      target: 7,
+    }
+    const challenge = (await author.act({ type: 'draft', spec })).createdId!
     const phone = async (owner: typeof reader.id, width: number) => {
       const ticket = await issue(db, [origin + '/'], { owner })
       const p = await browser.newPage({
@@ -61,21 +66,8 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     }
     const host = await phone(author.id, 375)
     const { p, tap, dialog, button, read, network } = await phone(reader.id, 320)
-    await host.tap('Челленджи')
-    await host.tap('Общие')
-    await host.tap('Условия и участники')
-    const roster = host.dialog.getByRole('list', { name: 'Участники' })
-    await host.dialog.getByText('Участников · 0').waitFor()
-    await tap('Лента сообщества')
-    await p.getByRole('region', { name: 'Приглашения в челленджи' }).getByText(title).tap()
-    const join = 'Вступить и добавить в план'
-    const leave = 'Выйти из челленджа'
-    const back = 'Вернуться в челлендж'
-    const verify = 'Проверить участие'
-    const result = 'Мой результат'
-    const archive = 'Открыть в архиве'
-    const focused = async (label: string) => {
-      await p.waitForFunction((label) => {
+    const focused = async (label: string, page = p) => {
+      await page.waitForFunction((label) => {
         const active = document.activeElement
         const dialog = active?.closest('dialog')
         if (!active || !dialog || active.textContent?.trim() !== label) return false
@@ -88,6 +80,69 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
         )
       }, label)
     }
+    const publish = 'Опубликовать для всех'
+    const verifyPublication = 'Проверить публикацию'
+    const conditions = 'Условия и участники'
+    const publicStatus = async (label: string) => {
+      await host.dialog.getByRole('status').getByText(label, { exact: true }).waitFor()
+      assert.equal(await host.button('Повторить').count(), 0)
+    }
+    const created = async () =>
+      (await reader.social(undefined, author.id)).profile?.created.map((c) => c.id)
+    // The failed request was never delivered. A read cannot publish a draft.
+    await host.p.setViewportSize({ width: 320, height: 667 })
+    await host.tap('Челленджи')
+    await host.tap('В сообщество')
+    host.network.fault = 'offline'
+    await host.tap(publish)
+    await focused(verifyPublication, host.p)
+    assert.doesNotMatch(
+      await host.dialog.innerText(),
+      /Оставить черновиком|Опубликовать для всех|Повторить/,
+    )
+    await host.tap(verifyPublication)
+    await host.dialog.getByText(/Проверить пока не удалось/).waitFor()
+    await host.tap('Закрыть')
+    const reminderPublication = verifyPublication + ' · ' + title
+    await host.button(reminderPublication).waitFor()
+    assert.equal(await host.button('Только себе').count(), 0)
+    assert.equal(await host.button('В сообщество').count(), 0)
+    host.network.fault = undefined
+    await host.tap(reminderPublication)
+    await publicStatus('Челлендж в черновиках')
+    await focused('К предпросмотру', host.p)
+    await snap(host.p, 'publish-draft')
+    assert.deepEqual(await created(), [])
+    assert.deepEqual(host.network.writes, ['publishPublic'])
+    await host.tap('К предпросмотру')
+    // A published challenge can appear in the feed before the author's phone gets its reply.
+    host.network.fault = 'lost'
+    await host.tap(publish)
+    await focused(verifyPublication, host.p)
+    assert.match(await host.dialog.innerText(), /уже могут видеть/)
+    await snap(host.p, 'publish-verify')
+    await tap('Лента сообщества')
+    const invitation = p.getByRole('region', { name: 'Приглашения в челленджи' }).getByText(title)
+    await invitation.waitFor()
+    assert.deepEqual(await created(), [challenge])
+    host.network.fault = undefined
+    await host.tap(verifyPublication)
+    await publicStatus('Опубликован для всех')
+    await focused(conditions, host.p)
+    await snap(host.p, 'publish-visible')
+    assert.deepEqual(host.network.writes, ['publishPublic', 'publishPublic'])
+    await host.dialog.getByRole('button', { name: conditions, exact: true }).tap()
+    await host.p.setViewportSize({ width: 375, height: 667 })
+    const roster = host.dialog.getByRole('list', { name: 'Участники' })
+    await host.dialog.getByText('Участников · 0').waitFor()
+    await invitation.tap()
+    const join = 'Вступить и добавить в план'
+    const leave = 'Выйти из челленджа'
+    const back = 'Вернуться в челлендж'
+    const verify = 'Проверить участие'
+    const result = 'Мой результат'
+    const archive = 'Открыть в архиве'
+    const checkMembership = () => dialog.getByRole('button', { name: verify, exact: true }).tap()
     const status = async (text: string) => {
       await dialog.getByRole('status').getByText(text, { exact: true }).waitFor()
       assert.equal(await button('Повторить').count(), 0)
@@ -98,10 +153,10 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     await focused(verify)
     assert.equal(await button(join).count(), 0)
     assert.doesNotMatch(await dialog.innerText(), /Участников ·|Повторить/)
-    await tap(verify)
+    await checkMembership()
     await dialog.getByText(/Проверить пока не удалось/).waitFor()
     network.fault = undefined
-    await tap(verify)
+    await checkMembership()
     await status('Вы не участвуете')
     assert.equal((await reader.act()).items.length, 0)
     assert.deepEqual(network.writes, ['joinPublic'])
@@ -118,7 +173,7 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     await roster.getByText('Анна').waitFor()
     await snap(p, 'join-verify')
     network.fault = undefined
-    await tap(verify)
+    await checkMembership()
     await status('Вы участвуете')
     await focused(result)
     assert.deepEqual(network.writes, ['joinPublic', 'joinPublic'])
@@ -155,7 +210,7 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     await tap(reminder)
     await dialog.getByText(/Проверить пока не удалось/).waitFor()
     network.fault = undefined
-    await tap(verify)
+    await checkMembership()
     await status('Вы не участвуете')
     await focused(archive)
     await snap(p, 'join-archived')
@@ -181,11 +236,49 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     network.fault = 'lost'
     await tap(leave)
     await focused(verify)
-    await host.tap('Снять с публикации')
-    await host.tap('Подтвердить снятие')
-    await host.dialog.waitFor({ state: 'hidden' })
+    const withdraw = 'Снять с публикации'
+    const confirm = 'Подтвердить снятие'
+    await host.tap(withdraw)
+    host.network.fault = 'offline'
+    await host.tap(confirm)
+    await focused(verifyPublication, host.p)
+    assert.doesNotMatch(await host.dialog.innerText(), /Повторить|Подтвердить снятие|Отмена/)
+    await host.tap('Закрыть')
+    await host.button(reminderPublication).waitFor()
+    assert.equal(await host.button(conditions).count(), 0)
+    host.network.fault = undefined
+    await host.tap(verifyPublication)
+    await publicStatus('Опубликован для всех')
+    assert.deepEqual(await created(), [challenge])
+    await host.dialog.getByRole('button', { name: conditions, exact: true }).tap()
+    await host.tap(withdraw)
+    await host.p.setViewportSize({ width: 320, height: 568 })
+    await host.p.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    host.network.fault = 'lost'
+    await host.tap(confirm)
+    await focused(verifyPublication, host.p)
+    assert.match(await host.dialog.innerText(), /всё ещё могут видеть/)
+    assert.ok(
+      await host.dialog.getByRole('alert').evaluate((el) => {
+        const bounds = el.getBoundingClientRect()
+        return (
+          bounds.top >= el.closest('dialog')!.getBoundingClientRect().top && bounds.bottom <= innerHeight
+        )
+      }),
+      'The author must see the visibility warning together with the check button at 200%',
+    )
+    await snap(host.p, 'publish-verify-large')
+    assert.deepEqual(await created(), [])
+    host.network.fault = undefined
+    await host.read()
+    await publicStatus('Челлендж снят с публикации')
+    await focused('Понятно', host.p)
+    await host.p.evaluate(() => (document.documentElement.style.fontSize = ''))
+    await host.p.setViewportSize({ width: 320, height: 667 })
+    await snap(host.p, 'publish-removed')
+    await host.tap('Понятно')
     network.fault = undefined
-    await tap(verify)
+    await checkMembership()
     await status('Челлендж снят с публикации')
     await focused(archive)
     await snap(p, 'join-closed')
@@ -203,7 +296,7 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     await focused(verify)
     assert.doesNotMatch(await dialog.innerText(), /Ваше имя может быть видно/)
     network.fault = undefined
-    await tap(verify)
+    await checkMembership()
     await status('Челлендж снят с публикации')
     await focused(result)
     await tap('Закрыть')
@@ -217,7 +310,7 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
     await author.act({ type: 'withdrawPublic', id: another })
     await tap(join)
     await focused(verify)
-    await tap(verify)
+    await checkMembership()
     await status('Челлендж снят с публикации')
     await focused('Понятно')
     assert.equal(await button(result).count(), 0)
@@ -232,7 +325,41 @@ export async function checkParticipation(browser: Browser, snap: (p: Page, n: st
       'setParticipation',
       'joinPublic',
     ])
+    // An updated preview must never publish an edit from another device without review.
+    await host.tap('Мои')
+    const second = (await author.act({ type: 'draft', spec })).createdId!
+    await host.read()
+    await host.tap('В сообщество')
+    await host.button(publish).waitFor()
+    const changed = 'Прогулка с семьёй'
+    await author.act({
+      type: 'draft',
+      spec: { ...spec, plan: { ...spec.plan, title: changed } },
+      previous: { id: second, version: 1 },
+    })
+    await host.read()
+    await publicStatus('Черновик изменился')
+    await host.dialog.getByText(changed).waitFor()
+    await focused('К предпросмотру', host.p)
+    await snap(host.p, 'publish-updated')
+    assert.equal(await host.button(publish).count(), 0)
+    await host.tap('К предпросмотру')
+    await host.button(publish).waitFor()
+    await author.act({ type: 'publish', id: second, version: 2 })
+    await host.read()
+    await publicStatus('Только для вас')
+    assert.deepEqual(await created(), [])
+    assert.equal(JSON.stringify(await reader.act()).includes(changed), false)
+    assert.deepEqual(host.network.writes, [
+      'publishPublic',
+      'publishPublic',
+      'withdrawPublic',
+      'withdrawPublic',
+    ])
     assert.deepEqual(errors, [])
+    console.log(
+      'OK: publication and participation checks, interrupted requests, private edits, author, reader, archive and withdrawal',
+    )
   } finally {
     for (const p of pages) {
       await p.unrouteAll({ behavior: 'wait' })

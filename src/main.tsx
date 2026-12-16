@@ -38,7 +38,14 @@ import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { PublicDetails, PublishPreview } from './PublicChallenges.js'
-import { Participation, participationCheck, type ParticipationCheck } from './Participation.js'
+import {
+  VerifyChallenge,
+  challengeCheck,
+  checkLabel,
+  isPublication,
+  outdatedPreview,
+  type ChallengeCheck,
+} from './ChallengeCheck.js'
 import { Community } from './Community.js'
 import { discover, fullCatalog, invitations, type CatalogFilter } from '../shared/discovery.js'
 import { DisciplineView, progressTabs } from './Discipline.js'
@@ -113,7 +120,7 @@ type Modal =
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'publishPublic'; draft: LocalChallenge; request: string }
   | { type: 'publicDetails'; challenge: string; place: BrowsePlace }
-  | { type: 'participation'; check: ParticipationCheck; place?: BrowsePlace }
+  | { type: 'checkChallenge'; check: ChallengeCheck; place?: BrowsePlace }
   | { type: 'chooseResult'; date?: string }
   | {
       type: 'thanks'
@@ -140,8 +147,8 @@ function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
       return 'Проверить публикацию'
     case 'publicDetails':
       return 'Общий челлендж'
-    case 'participation':
-      return 'Участие в челлендже'
+    case 'checkChallenge':
+      return isPublication(modal.check) ? 'Публикация челленджа' : 'Участие в челлендже'
     case 'share':
       return 'Предпросмотр записи'
     case 'thanks':
@@ -219,7 +226,7 @@ function App({
   const [formKey, setFormKey] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
   const [failure, setError] = useState<Failure>()
-  const [checks, setChecks] = useState<ParticipationCheck[]>([])
+  const [checks, setChecks] = useState<ChallengeCheck[]>([])
   const unchecked = checks.filter((check) => check.space === state?.space)
   // Survive navigation within this tab, but never persist private marks on the device.
   const [failedMarks, setFailedMarks] = useState<FailedMark[]>([])
@@ -277,10 +284,11 @@ function App({
       const check = unchecked.find((c) => c.challenge === challenge)
       if (check) {
         showModal({
-          type: 'participation',
+          type: 'checkChallenge',
           check,
           place: next.type === 'publicDetails' ? next.place : undefined,
         })
+        load()
         return
       }
     }
@@ -346,19 +354,23 @@ function App({
         : undefined,
     )
   }
-  function confirmParticipation(owner: Space) {
+  function confirmChallenges(owner: Space) {
     setChecks((all) => (all.some((c) => c.space === owner) ? all.filter((c) => c.space !== owner) : all))
   }
   function showState(current: Snapshot, switching = false) {
-    confirmParticipation(current.space)
+    confirmChallenges(current.space)
     snapshot.current = current
     const old = lastDay.current
     lastDay.current = current.today
     setDate((d) => (d === old || switching ? current.today : d))
     setState(current)
-    // Keep the exact private item for this open form even if the author
-    // subsequently removes the source and its link from the plan.
     showModal((open) => {
+      if (open?.type === 'publishPublic' && !switching) {
+        const check = outdatedPreview(current, open.draft)
+        return check ? { type: 'checkChallenge', check } : open
+      }
+      // Keep the exact private item for this open form even if the author
+      // subsequently removes the source and its link from the plan.
       if (open?.type !== 'editor' || !open.idea || open.copyId) return open
       const post = open.idea.id
       const copy = current.items.find((i) => i.id === current.createdId || i.inspiration?.post === post)
@@ -394,7 +406,7 @@ function App({
         if (!switching && current.today === snapshot.current?.today)
           anchor.current = visibleRow(snapshot.current.items, current.items)
         showState(current, switching)
-      } else confirmParticipation(current.space) // A 304 also confirms an unchanged roster.
+      } else confirmChallenges(current.space) // A 304 confirms the previous snapshot.
       // A successful background read does not confirm a failed save.
       setError((prev) => {
         if (prev?.refresh) return undefined
@@ -610,14 +622,14 @@ function App({
       }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
       const remaining = queue.current
-      const check = participationCheck(state, remaining[0]?.action, e instanceof ConnectionError)
+      const check = challengeCheck(state, remaining[0]?.action, e instanceof ConnectionError)
       if (check) {
         setChecks((all) => [
           ...all.filter((c) => c.space !== check.space || c.challenge !== check.challenge),
           check,
         ])
         showModal({
-          type: 'participation',
+          type: 'checkChallenge',
           check,
           place: modal?.type === 'publicDetails' ? modal.place : undefined,
         })
@@ -761,12 +773,12 @@ function App({
       let selectedDay = page === 'day' ? date : state.today
       if (i.kind === 'task') selectedDay = i.date
       else if (
-        (page === 'challenges' || modal?.type === 'publicDetails' || modal?.type === 'participation') &&
+        (page === 'challenges' || modal?.type === 'publicDetails' || modal?.type === 'checkChallenge') &&
         finished(i)
       )
         selectedDay = i.log.at(-1)!.date
       else if (
-        (page === 'challenges' || modal?.type === 'publicDetails' || modal?.type === 'participation') &&
+        (page === 'challenges' || modal?.type === 'publicDetails' || modal?.type === 'checkChallenge') &&
         periodEnded(i, state.today)
       )
         selectedDay = lastChallengeDay(i)
@@ -873,7 +885,13 @@ function App({
   )
   const saveFailure = error?.save && alert
   const close = () => {
-    if (modal?.type === 'publicDetails' || modal?.type === 'participation')
+    if (
+      modal?.type === 'checkChallenge' &&
+      modal.check.intent === 'publishPublic' &&
+      unchecked.includes(modal.check)
+    )
+      returning.current = { keys: ['check-' + modal.check.challenge], top: 100, sheet: false }
+    else if (modal?.type === 'publicDetails' || modal?.type === 'checkChallenge')
       returning.current = modal.place
     setModal(undefined)
   }
@@ -892,6 +910,9 @@ function App({
     return () =>
       choices.length === 1 ? previewResult(choices[0]) : setModal({ type: 'chooseResult', date: day })
   }
+  const previewChallenge = (draft: LocalChallenge) =>
+    setModal({ type: 'publishPublic', draft, request: requestId() })
+  const editDraft = (draft?: LocalChallenge) => setModal({ type: 'challenge', draft })
   const showChallenge = (challenge: string, source?: HTMLButtonElement) =>
     setModal({ type: 'publicDetails', challenge, place: rememberPlace(source) })
   const openIdea = (idea: Idea) => {
@@ -1036,14 +1057,15 @@ function App({
           unchecked.map((check) => (
             <button
               key={check.challenge}
-              className="membership-reminder"
+              id={'check-' + check.challenge}
+              className="challenge-reminder"
               disabled={busy}
               onClick={() => {
-                setModal({ type: 'participation', check })
+                setModal({ type: 'checkChallenge', check })
                 load()
               }}
             >
-              Проверить участие · {check.title}
+              {checkLabel(check)} · {check.title}
             </button>
           ))}
         {day && (
@@ -1077,14 +1099,14 @@ function App({
           <div hidden={!!visit}>
             <Challenges
               {...actions}
-              unchecked={unchecked.map((c) => c.challenge)}
+              unchecked={new Map(unchecked.map((c) => [c.challenge, checkLabel(c)]))}
               act={act}
               board={board}
               selectBoard={setBoard}
               refresh={() => load()}
               show={showChallenge}
-              preview={(draft) => setModal({ type: 'publishPublic', draft, request: requestId() })}
-              editDraft={(draft) => setModal({ type: 'challenge', draft })}
+              preview={previewChallenge}
+              editDraft={editDraft}
             />
           </div>
         )}
@@ -1181,9 +1203,13 @@ function App({
           close={close}
           key={modal.type + formKey}
         >
-          {!saveFailure && (modal.type !== 'participation' || !unchecked.includes(modal.check)) && alert}
-          {modal.type === 'participation' && (
-            <Participation
+          {!saveFailure &&
+            (modal.type !== 'checkChallenge' || !unchecked.includes(modal.check)) &&
+            alert}
+          {modal.type === 'checkChallenge' && (
+            <VerifyChallenge
+              preview={previewChallenge}
+              edit={editDraft}
               check={modal.check}
               state={state}
               pending={unchecked.includes(modal.check)}
@@ -1191,9 +1217,11 @@ function App({
               refresh={() => load()}
               open={actions.open}
               close={close}
-              conditions={() =>
+              conditions={() => {
+                if (page === 'challenges' && modal.check.intent === 'publishPublic' && !board)
+                  setBoard(fullCatalog)
                 setModal({ type: 'publicDetails', challenge: modal.check.challenge, place: modal.place })
-              }
+              }}
             />
           )}
           {modal.type === 'editor' && (
