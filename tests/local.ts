@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
 import { installation } from '../server/installation.js'
 import { phoneAddresses } from '../server/network.js'
 
 // Smoke check for a running installation. Never issue or consume an invitation.
 const { socialDemo, preview, port, root } = installation(process.argv)
+const useWebkit = process.argv.includes('--webkit')
 const local = 'http://127.0.0.1:' + port
 const html = await readFile(root + '/index.html', 'utf8')
+const files = Array.from(
+  html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g),
+  (match) => match[1],
+)
+const script = files.find((file) => file.endsWith('.js'))
+assert.ok(script && files.some((file) => file.endsWith('.css')), 'Не найдены скрипт или стили сборки')
 const get = (url: string) => fetch(url, { signal: AbortSignal.timeout(6000), redirect: 'error' })
 const matchesBuild = async (origin: string) => {
   const res = await get(origin + '/')
   assert.equal(res.status, 200)
   assert.ok((await res.text()) === html, 'Страница и сборка различаются')
-  for (const [, file] of html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)) {
+  for (const file of files) {
     const response = await get(origin + file)
     assert.equal(response.status, 200)
     assert.ok(
@@ -29,13 +36,19 @@ assert.ok(
   (await directory.json()).available,
   'Нет адреса для телефона. Проверьте Wi-Fi и перезапустите сервер.',
 )
-const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
+const browser = useWebkit
+  ? await webkit.launch()
+  : await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
 try {
-  const inspect = async (origin: string, mobile: boolean) => {
+  const inspect = async (origin: string, mobile: boolean, narrow = false) => {
     const page = await browser.newPage({
-      viewport: mobile ? { width: 375, height: 667 } : { width: 1280, height: 840 },
+      viewport: narrow
+        ? { width: 320, height: 568 }
+        : mobile
+          ? { width: 375, height: 667 }
+          : { width: 1280, height: 840 },
       isMobile: mobile,
-      hasTouch: mobile,
+      hasTouch: mobile || narrow,
       serviceWorkers: 'block',
     })
     page.setDefaultTimeout(7500)
@@ -55,11 +68,31 @@ try {
       )
     }
     const button = (name: string) => page.getByRole('button', { name, exact: true })
+    // Click would scroll into view even if the control started behind the navigation.
+    const checkVisible = async (name: string) => {
+      const control = button(name)
+      await control.waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      assert.ok(
+        await control.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          return (
+            box.left >= 0 &&
+            box.right <= innerWidth &&
+            box.top >= 0 &&
+            box.bottom <= innerHeight &&
+            element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+          )
+        }),
+        'Кнопка за краем экрана или перекрыта · ' + name,
+      )
+    }
     if (mobile) {
       await page.getByRole('heading', { name: 'Вход по QR-коду' }).waitFor()
       if (preview) await page.locator('.installation-note').waitFor()
       assert.equal(await page.locator('.shell').count(), 0)
     } else {
+      if (narrow) await checkVisible('Открыть на телефоне')
       await button('Открыть на телефоне').click()
       const recipient = page.getByLabel('Для кого')
       assert.equal(await recipient.inputValue(), 'personal')
@@ -71,8 +104,14 @@ try {
       assert.equal(await page.locator('.qr svg').count(), 0)
       await button('Закрыть').click()
       if (socialDemo) {
+        if (narrow) await checkVisible('Лента друзей')
         await button('Лента друзей').click()
         await page.getByRole('region', { name: 'Достижения' }).getByRole('article').first().waitFor()
+      } else if (narrow) {
+        await checkVisible('Личный план и лента')
+        await button('Личный план и лента').tap()
+        await checkVisible('Лента сообщества')
+        await button('Лента сообщества').tap()
       } else {
         await button('Мой профиль').click()
         await button('Открыть личный план').click()
@@ -84,11 +123,24 @@ try {
       await button('Общие').click()
       await button('Из подписок').waitFor()
     }
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      'Горизонтальная прокрутка',
+    )
     assert.deepEqual(unexpected, [])
     await page.close()
   }
   await inspect(local, false)
-  console.log('OK: локальная сборка, окно выдачи кода, сообщество и каталог')
+  if (preview) await inspect(local, false, true)
+  console.log(
+    'OK: ' +
+      port +
+      ' · ' +
+      browser.browserType().name() +
+      ' · ' +
+      script +
+      ' · окно выдачи кода, сообщество и каталог',
+  )
   const networks = [...phoneAddresses()]
   assert.ok(networks.length > 0, 'У Mac нет доступного адреса для телефона')
   for (const { address } of networks) {
