@@ -1,10 +1,4 @@
-import {
-  EditConflict,
-  type Action,
-  type Space,
-  type State,
-  type StateResponse,
-} from '../shared/model.js'
+import { EditConflict, type Action, type Space, type StateResponse } from '../shared/model.js'
 
 export type Write = { action: Action; id: string }
 export type Snapshot = StateResponse & { etag?: string }
@@ -31,7 +25,7 @@ export async function request(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   let response: Response
-  let result: StateResponse | { error: string; current?: State }
+  let result: StateResponse | { error: string; current?: StateResponse }
   try {
     response = await fetch('/api/state?space=' + space, {
       method: write ? 'POST' : 'GET',

@@ -490,6 +490,24 @@
 .sheet form.idea-editor {
   gap: 11px;
 }
+.saved-copy {
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.saved-copy [role='status'] {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--mint);
+}
+.saved-copy [role='status'] b {
+  color: #11624e;
+  font-size: 0.8125rem;
+}
+.saved-copy .primary {
+  padding: 8px 12px;
+}
 .idea-credit {
   overflow-wrap: anywhere;
 }

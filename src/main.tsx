@@ -101,7 +101,14 @@ type Page = keyof typeof pages
 type Notice = { message: string; marks?: Mark[]; highlight?: Highlight }
 type Modal =
   | { type: 'profile' | 'phone' }
-  | { type: 'editor'; id?: string; kind: Item['kind']; fromEmpty?: boolean; idea?: Idea }
+  | {
+      type: 'editor'
+      id?: string
+      kind: Item['kind']
+      fromEmpty?: boolean
+      idea?: Idea
+      copyId?: string
+    }
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'publishPublic'; draft: LocalChallenge; request: string }
   | { type: 'publicDetails'; challenge: string; place: BrowsePlace }
@@ -326,6 +333,14 @@ function App({
     lastDay.current = current.today
     setDate((d) => (d === old || switching ? current.today : d))
     setState(current)
+    // Keep the exact private item for this open form even if the author
+    // subsequently removes the source and its link from the plan.
+    showModal((open) => {
+      if (open?.type !== 'editor' || !open.idea || open.copyId) return open
+      const post = open.idea.id
+      const copy = current.items.find((i) => i.id === current.createdId || i.inspiration?.post === post)
+      return copy ? { ...open, copyId: copy.id } : open
+    })
     setFailedMarks((old) =>
       old.filter((m) => m.space !== current.space || !confirmed(current, m.write.action)),
     )
@@ -696,6 +711,8 @@ function App({
     )
 
   const item = modal && 'id' in modal ? state.items.find((i) => i.id === modal.id) : undefined
+  const savedCopy =
+    modal?.type === 'editor' && modal.copyId ? state.items.find((i) => i.id === modal.copyId) : undefined
   const linked = postSource && state.items.find((i) => i.id === postSource.id)
   const copies = new Map<string, Item>()
   if (page === 'community') {
@@ -771,7 +788,7 @@ function App({
   const uncertainPost = modal?.type === 'share' && lastFailed?.type === 'shareAchievement'
   const uncertainThanks = modal?.type === 'thanks' && lastFailed?.type === 'setThanks'
   const retryMarks = retry?.flatMap(({ action }) => (action.type === 'mark' ? [action] : []))
-  const alert = error && (
+  const alert = error && !(savedCopy && (error.conflict || error.save)) && (
     <div className="alert" role="alert">
       <span id="save-error">
         {!!retryMarks?.length && <RetryMarks marks={retryMarks} state={state} />}
@@ -1113,6 +1130,7 @@ function App({
               failure={saveFailure}
               item={item}
               idea={modal.idea}
+              savedCopy={savedCopy && { item: savedCopy, open: () => actions.open(savedCopy) }}
               kind={modal.kind}
               date={day ? date : state.today}
               busy={busy}

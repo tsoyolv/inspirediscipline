@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Check, ChevronDown, Plus, X } from 'lucide-react'
 import {
@@ -20,7 +20,16 @@ import {
   type Plan,
   type ChallengeSpec,
 } from '../shared/model.js'
-import { formatPlanDate, Icon, iconTitle, repeatLabel, SaveButton, Tabs, useFieldError } from './ui.js'
+import {
+  formatPlanDate,
+  Icon,
+  iconTitle,
+  repeatLabel,
+  revealField,
+  SaveButton,
+  Tabs,
+  useFieldError,
+} from './ui.js'
 import { requestId } from './api.js'
 import type { Idea } from '../shared/community.js'
 import { StartSharing } from './Feed.js'
@@ -40,6 +49,7 @@ type EditorProps = { date: string; busy: boolean; failure?: ReactNode } & (
       mode: 'plan'
       item?: Item
       idea?: Idea
+      savedCopy?: { item: Item; open: () => void }
       kind: Plan['kind']
       save: (a: Extract<Action, { type: 'create' | 'edit' }>, id: string) => void
     }
@@ -52,6 +62,26 @@ export function Editor(props: EditorProps) {
   const challenge = props.mode === 'challenge'
   const item = !challenge ? props.item : undefined
   const idea = !challenge ? props.idea : undefined
+  const saved = !challenge ? props.savedCopy : undefined
+  const openButton = useRef<HTMLButtonElement>(null)
+  function showSaved() {
+    const button = openButton.current
+    const dialog = button?.closest('dialog')
+    if (!button || !dialog) return
+    button.focus({ preventScroll: true })
+    revealField(dialog, button)
+  }
+  useLayoutEffect(() => {
+    // A background read must not take the keyboard away while someone is typing.
+    const button = openButton.current
+    if (!button) return
+    if (!document.activeElement?.closest('form')) showSaved()
+    const observer = new ResizeObserver(() => {
+      if (document.activeElement === button) showSaved()
+    })
+    observer.observe(button.closest('.sheet')!)
+    return () => observer.disconnect()
+  }, [saved?.item.id])
   const [shareStart, setShareStart] = useState(false)
   const [customize, setCustomize] = useState(false)
   // Background reads can update the item while this form still contains its previous values.
@@ -160,6 +190,7 @@ export function Editor(props: EditorProps) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
+        if (saved) return showSaved()
         const invalid = (name: string) => {
           const input = e.currentTarget.elements.namedItem(name)
           return input instanceof HTMLInputElement && input.willValidate && !input.validity.valid
@@ -213,9 +244,9 @@ export function Editor(props: EditorProps) {
           )
       }}
     >
-      {idea && (
+      {idea && (!saved || saved.item.inspiration) && (
         <p className="idea-credit">
-          Автор примера · <bdi>{idea.authorName}</bdi>
+          Автор примера · <bdi>{saved?.item.inspiration?.author.name ?? idea.authorName}</bdi>
         </p>
       )}
       {!challenge && !item && !idea && kindTabs}
@@ -583,19 +614,55 @@ export function Editor(props: EditorProps) {
           Изменения расписания действуют с сегодняшнего дня. История прошлых дней сохранится.
         </small>
       )}
-      {idea && <StartSharing shared={shareStart} busy={busy} change={setShareStart} />}
-      <SaveButton className="primary" failure={props.failure} disabled={busy}>
-        <Check size={19} />
-        {busy
-          ? 'Сохраняем…'
-          : challenge
-            ? 'Сохранить черновик'
-            : item
-              ? 'Сохранить'
-              : habit
-                ? 'Создать привычку'
-                : 'Создать задачу'}
-      </SaveButton>
+      {idea && !saved && <StartSharing shared={shareStart} busy={busy} change={setShareStart} />}
+      {saved ? (
+        <div className="save-action saved-copy">
+          <div role="status">
+            <b>{saved.item.archived ? 'Привычка уже в архиве' : 'Привычка уже в плане'}</b>
+            <strong>
+              <bdi>{saved.item.title}</bdi>
+            </strong>
+            <small>
+              {repeatLabel(saved.item.days)}
+              {saved.item.time && ' · ' + saved.item.time}
+            </small>
+            <small>
+              {!saved.item.inspiration
+                ? 'Запись убрана. Старт виден только вам.'
+                : !saved.item.inspiration.shareStart
+                  ? 'Старт виден только вам.'
+                  : saved.item.log.length
+                    ? 'Старт учтён у автора.'
+                    : 'Старт будет учтён после первой отметки.'}
+            </small>
+          </div>
+          <small id="draft-note">
+            Правки в этой форме не сохранятся. Скопируйте нужное перед переходом.
+          </small>
+          <button
+            type="button"
+            ref={openButton}
+            className="primary"
+            aria-describedby="draft-note"
+            onClick={saved.open}
+          >
+            Открыть мою привычку
+          </button>
+        </div>
+      ) : (
+        <SaveButton className="primary" failure={props.failure} disabled={busy}>
+          <Check size={19} />
+          {busy
+            ? 'Сохраняем…'
+            : challenge
+              ? 'Сохранить черновик'
+              : item
+                ? 'Сохранить'
+                : habit
+                  ? 'Создать привычку'
+                  : 'Создать задачу'}
+        </SaveButton>
+      )}
     </form>
   )
 }

@@ -116,7 +116,7 @@ export function Bar({ n, total }: { n: number; total: number }) {
     </div>
   )
 }
-function revealField(dialog: HTMLDialogElement, field: Element) {
+export function revealField(dialog: HTMLDialogElement, field: Element) {
   const bounds = dialog.getBoundingClientRect()
   let rect = field.getBoundingClientRect()
   const style = getComputedStyle(dialog)
@@ -126,7 +126,9 @@ function revealField(dialog: HTMLDialogElement, field: Element) {
   // On a very short landscape screen prioritise the focused control.
   const action = field.closest('.save-action')?.getBoundingClientRect()
   if (action && action.height <= end - start) rect = action
-  const description = field.getAttribute('aria-describedby')
+  // Save actions can have a description above the button. The group already
+  // includes that text when it fits. On short screens keep the button visible.
+  const description = !action && field.getAttribute('aria-describedby')
   const hint = description ? document.getElementById(description) : null
   const bottom = hint?.getBoundingClientRect().bottom ?? rect.bottom
   if (hint && (bottom > end || rect.top < start + 30)) {

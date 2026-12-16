@@ -270,10 +270,7 @@ async function apply(q: Query, s: State, a: Action) {
     ])
     if (post?.author === s.space) throw new Invalid('Выберите запись другого участника.')
     if (s.items.some((i) => i.inspiration?.post === source.post))
-      throw new EditConflict(
-        'У вас уже есть привычка по этой записи. Закройте форму и откройте её из ленты.',
-        s,
-      )
+      throw new EditConflict('У вас уже есть привычка по этой записи.', s)
     const createdId = await insert(q, s.space, a.plan)
     // The author may have withdrawn their post while the reader was editing.
     if (post)
@@ -524,10 +521,21 @@ export async function execute(
           'SELECT digest,created_item FROM yd_requests WHERE owner=$1 AND id=$2',
           [space, requestId],
         )
-        if (original.digest !== digest)
+        if (original.digest !== digest) {
+          // A reader may change the form after losing the first response.
+          // The receipt still identifies their copy even after post withdrawal.
+          if (action.data.type === 'create' && action.data.source && original.created_item) {
+            const copy = before.items.find((item) => item.id === original.created_item)
+            if (copy?.kind === 'habit' && !copy.challenge)
+              throw new EditConflict('Предыдущая версия уже сохранена.', {
+                ...before,
+                createdId: copy.id,
+              })
+          }
           throw new Invalid(
             'Предыдущая версия уже сохранена. Откройте её в списке, чтобы внести изменения.',
           )
+        }
         return { ...before, replayed: true, createdId: original.created_item ?? undefined }
       }
     }

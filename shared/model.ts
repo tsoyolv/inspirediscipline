@@ -119,7 +119,7 @@ export interface State {
 export class EditConflict extends Error {
   constructor(
     message: string,
-    readonly current: State,
+    readonly current: StateResponse,
   ) {
     super(message)
   }

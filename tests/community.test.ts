@@ -378,6 +378,12 @@ test('Хочу так же. Только согласие и реальная о
     assert.equal(after.items[0].inspiration, undefined)
     assert.equal(after.items[0].title, 'Своё название')
     assert.equal(after.items[0].log.length, 2)
+    await assert.rejects(execute(db, today, b, optedIn, key), (e: unknown) => {
+      assert.ok(e instanceof EditConflict)
+      assert.equal(e.current.createdId, copy.id)
+      assert.deepEqual(e.current.items, after.items)
+      return true
+    })
     assert.equal((await execute(db, today, a)).items[0].title, habit.title)
     await assert.rejects(execute(db, today, b, toggle), Invalid)
     // A form already open at the moment of withdrawal can still save privately.
