@@ -304,6 +304,35 @@
 .community-nav > .text-button {
   min-height: 44px;
 }
+.habit-posts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  background: #eff5f3;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.habit-posts .grow {
+  display: grid;
+  gap: 5px;
+}
+.habit-posts small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.habit-posts b,
+.habit-posts svg {
+  color: #11624e;
+}
+.habit-posts b {
+  font-size: 0.875rem;
+  margin-top: 3px;
+}
+.habit-post-nav {
+  flex-wrap: wrap;
+}
 .post-author,
 .achievement,
 .reactions,

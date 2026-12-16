@@ -168,7 +168,10 @@ export async function checkResults(browser: Browser, snap: (p: Page, name: strin
       )
       await tap('Сегодня')
       await p.locator('.item-open').filter({ hasText: title }).tap()
-      await dialog.getByText(/уже есть в разделе/).waitFor()
+      await dialog
+        .getByRole('button', { name: 'Записи привычки' })
+        .getByText('Видно всем участникам')
+        .waitFor()
       assert.equal(await dialog.getByRole('button', { name: share }).count(), 0)
       await tap('Закрыть')
       if (width === 375) assert.equal(await quick.count(), 0)

@@ -79,6 +79,8 @@ export interface Item extends Plan {
   gratitude?: Gratitude
   /** Private flag for the exact total covered by an existing publication. */
   publishedResult?: true
+  /** Author's private links to immutable posts, newest first. */
+  publications?: { id: string; title: string; count: number }[]
   sharedChallenge?: { description: string; closed: boolean }
   rules?: ChallengeRules
   /** One entry per day, in ascending order as returned by the server. */

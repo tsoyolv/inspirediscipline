@@ -5,6 +5,7 @@ import {
   Award,
   Check,
   ChevronDown,
+  ChevronRight,
   Eye,
   LogOut,
   PencilLine,
@@ -68,6 +69,7 @@ export function Details({
   edit,
   archive,
   share,
+  publications,
   sharing,
   thank,
 }: Actions & {
@@ -77,6 +79,7 @@ export function Details({
   edit: () => void
   archive: () => void
   share: () => void
+  publications: () => void
   sharing: (shareStart: boolean) => void
   thank: () => void
 }) {
@@ -108,6 +111,7 @@ export function Details({
   const progress = item.challenge ? goalProgress(item, from, today) : 0
   const { count: completed, total: earned } = summary([item], from)
   const laterMarks = completed < item.log.length
+  const published = item.publications?.[0]
   const days = Array.from({ length: 14 }, (_, k) => shift(from, k - 13))
   return (
     <div className="stack">
@@ -288,6 +292,31 @@ export function Details({
           </p>
         )
       )}
+      {published && item.publications && (
+        <button
+          className="habit-posts left"
+          disabled={busy}
+          aria-label="Записи привычки"
+          aria-describedby="published-habit"
+          onClick={publications}
+        >
+          <span className="grow" id="published-habit">
+            <small>
+              <Eye size={16} aria-hidden="true" />
+              {item.publications.length > 1 ? 'Последняя запись для всех' : 'Видно всем участникам'}
+            </small>
+            <strong>
+              «{published.title}» · {completionText(published.count)}
+            </strong>
+            {item.publishedResult && published.count !== item.log.length && (
+              <small>В более ранней записи · {completionText(item.log.length)}</small>
+            )}
+            <small>Правки в плане не меняют публикации.</small>
+            <b>Записи привычки · {item.publications.length}</b>
+          </span>
+          <ChevronRight size={19} aria-hidden="true" />
+        </button>
+      )}
       {item.inspiration && (
         <StartSharing
           shared={item.inspiration.shareStart}
@@ -314,12 +343,8 @@ export function Details({
           </button>
         </>
       )}
-      {item.publishedResult && (
-        <small>
-          {laterMarks
-            ? 'В «Моих записях» уже есть итог на сегодня · ' + completionText(item.log.length)
-            : 'Запись с этим числом выполнений уже есть в разделе «Мои записи».'}
-        </small>
+      {item.publishedResult && !published && (
+        <small>Запись с этим числом выполнений уже есть в разделе «Мои записи».</small>
       )}
       {item.sharedChallenge && (
         <div className="participation">

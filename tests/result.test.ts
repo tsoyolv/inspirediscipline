@@ -28,13 +28,68 @@ test('Для публикации доступны только выполнен
     assert.equal(published.items.find((i) => i.id === first)?.publishedResult, true)
     assert.deepEqual(await choices(), [second])
     const publicResponse = JSON.stringify(await friend.social(undefined, owner.id))
-    for (const hidden of [first, second, task, challenge, 'publishedResult'])
+    for (const hidden of [first, second, task, challenge, 'publishedResult', 'publications'])
       assert.ok(!publicResponse.includes(hidden))
     assert.ok(!JSON.stringify(await friend.act()).includes('publishedResult'))
     await owner.act({ type: 'archive', id: second, archived: true })
     assert.deepEqual(await choices(), [])
     await owner.act({ type: 'archive', id: second, archived: false })
     assert.deepEqual(await choices(), [second])
+  } finally {
+    await db.close()
+  }
+})
+
+test('Связь с записями видит только автор после правки, снятия отметки и архива. Совпадения названий не влияют', async () => {
+  const db = await connect('memory://')
+  try {
+    await initialize(db, day())
+    const owner = await participant(db)
+    const author = await participant(db, 'Женя')
+    const create = async () => (await author.act({ type: 'create', plan })).createdId!
+    const source = await create()
+    const namesake = await create()
+    const publish = async (id: string, count: number) => {
+      await author.act({ type: 'shareAchievement', id, version: 1, count })
+      const { id: post, title } = (await author.social()).posts[0]
+      return { id: post, title, count }
+    }
+    await author.mark(source, -1)
+    const first = await publish(source, 1)
+    await author.mark(source)
+    const second = await publish(source, 2)
+    await author.mark(namesake)
+    const third = await publish(namesake, 1)
+    const reader = await owner.social()
+    const privateName = 'Привычка только для себя'
+    await author.act({ type: 'edit', id: source, version: 1, plan: { ...plan, title: privateName } })
+    await author.mark(source, 0, false)
+    await author.mark(source, -1, false)
+    const archived = await author.act({ type: 'archive', id: source, archived: true })
+    assert.deepEqual(archived.items[0].publications, [second, first])
+    assert.equal(archived.items[0].publishedResult, undefined)
+    assert.deepEqual(archived.items[1].publications, [third])
+    assert.deepEqual(await owner.social(), reader)
+    for (const response of [
+      reader,
+      await owner.social(undefined, author.id),
+      await author.social(undefined, author.id),
+      await owner.act(),
+    ]) {
+      const text = JSON.stringify(response)
+      for (const hidden of [privateName, source, namesake, 'publications'])
+        assert.ok(!text.includes(hidden))
+    }
+    await author.social({ type: 'withdraw', post: first.id })
+    assert.deepEqual((await author.act()).items[0].publications, [second])
+    await author.social({ type: 'withdraw', post: second.id })
+    const final = (await author.act()).items
+    assert.equal(final[0].publications, undefined)
+    assert.deepEqual(final[1].publications, [third])
+    assert.deepEqual(
+      (await owner.social()).posts.map((p) => p.id),
+      [third.id],
+    )
   } finally {
     await db.close()
   }

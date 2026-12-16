@@ -337,6 +337,7 @@ type Snapshot = CommunityState & { supportUntil: number }
 export function Community({
   ready,
   returningTo,
+  habitPosts,
   space,
   profile,
   visit,
@@ -360,6 +361,7 @@ export function Community({
   profile?: Account
   ready?: () => void
   returningTo?: string
+  habitPosts?: { ids: Set<string>; back: () => void; clear: () => void }
   visit: (id?: Account, source?: HTMLButtonElement) => void
   ranking: () => void
   challenges: PublicChallenge[]
@@ -377,18 +379,25 @@ export function Community({
   token?: string
   expired?: () => void
 }) {
-  const [section, select] = useState<keyof typeof sections>('feed')
+  const [section, select] = useState<keyof typeof sections>(habitPosts ? 'mine' : 'feed')
   const author = profile ?? (section === 'mine' ? space : undefined)
+  const linked = !profile && section === 'mine' ? habitPosts : undefined
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const current = snapshot?.profile?.id === profile ? snapshot : undefined
   const data =
     current && !profile && section === 'mine'
-      ? { ...current, posts: current.posts.filter((post) => post.author === space) }
+      ? {
+          ...current,
+          posts: current.posts.filter(
+            (post) => post.author === space && (!linked || linked.ids.has(post.id)),
+          ),
+        }
       : current
   const info = data?.profile
   const person = data?.people.find((p) => p.id === profile)
-  const announcements =
-    info?.created ?? (author ? challenges.filter((c) => c.author.id === author) : invitations)
+  const announcements = linked
+    ? []
+    : (info?.created ?? (author ? challenges.filter((c) => c.author.id === author) : invitations))
   const support =
     !profile && section === 'feed' && data?.support?.day === today && data.supportUntil > Date.now()
       ? data.support
@@ -598,7 +607,9 @@ export function Community({
             labels={sections}
             value={section}
             select={(next) => {
-              if (!busy) select(next)
+              if (busy) return
+              linked?.clear()
+              select(next)
             }}
           />
         )}
@@ -622,13 +633,34 @@ export function Community({
           </button>
         </div>
       )}
-      {!profile && section === 'mine' && (
+      {linked && (
+        <>
+          <div className="split habit-post-nav">
+            <button className="text-button" disabled={busy} onClick={linked.back}>
+              <ArrowLeft size={17} /> К привычке
+            </button>
+            <button className="text-button" disabled={busy} onClick={linked.clear}>
+              Все мои записи
+            </button>
+          </div>
+          <h2>Записи привычки</h2>
+          {data && !data.posts.length && (
+            <p className="card" role="status">
+              {linked.ids.size
+                ? 'Обновите список, чтобы сверить публикации с планом.'
+                : 'У этой привычки нет публикаций.'}
+            </p>
+          )}
+        </>
+      )}
+      {!profile && !linked && section === 'mine' && (
         <button className="secondary" disabled={busy} onClick={() => open(space)}>
           <Eye size={18} />
           Как меня видят
         </button>
       )}
       {!profile &&
+        !linked &&
         section === 'mine' &&
         data &&
         (data.posts.length > 0 || announcements.length > 0) &&
@@ -697,7 +729,7 @@ export function Community({
             <p className="card">Пока нет открытых публикаций или общих челленджей.</p>
           )}
           {info && data.posts.length > 0 && <h3>Достижения · {data.posts.length}</h3>}
-          {(data.posts.length > 0 || (!info && !announcements.length)) && (
+          {(data.posts.length > 0 || (!info && !linked && !announcements.length)) && (
             <Feed
               key={profile ?? section}
               data={data}

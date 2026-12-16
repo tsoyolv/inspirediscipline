@@ -139,10 +139,7 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
       (SELECT max(e.day) - min(e.day) FROM yd_entries e
         WHERE e.item=i.id AND e.day BETWEEN ins.adopted_on AND $2) >= 7)
       THEN json_build_object('title',origin.title,'sent',ins.thanked,'version',ins.thanks_version,
-        'author',json_build_object('id',creator.id,'name',creator.name)) END AS gratitude,
-    EXISTS (SELECT 1 FROM yd_posts p
-      WHERE p.author=i.owner AND p.item=i.id
-        AND p.total=(SELECT count(*) FROM yd_entries e WHERE e.item=i.id)) AS "publishedResult"
+        'author',json_build_object('id',creator.id,'name',creator.name)) END AS gratitude
     FROM yd_items i LEFT JOIN yd_inspirations ins ON ins.item=i.id AND ins.member=i.owner
     LEFT JOIN yd_posts origin ON origin.id=ins.post
     LEFT JOIN yd_profiles creator ON creator.id=origin.author
@@ -160,7 +157,6 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   )
   const index = new Map(items.map((item) => [item.id, item]))
   for (const item of items) {
-    if (!item.publishedResult) delete item.publishedResult
     for (const link of [item.inspiration, item.gratitude]) {
       if (!link) continue
       const { author } = link
@@ -176,6 +172,19 @@ async function read(q: Query, space: Space, today: string): Promise<State> {
   for (const { item, ...entry } of entries) {
     if (entry.stage == null) delete entry.stage
     index.get(item)!.log.push(entry)
+  }
+  // Keep the private link on the author's plan only. A title can be edited
+  // or shared by different habits, and correcting a mark changes the total.
+  const posts = await q<{ item: string; id: string; title: string; count: number }>(
+    'SELECT item,id,title,total AS count FROM yd_posts WHERE author=$1 ORDER BY seq DESC',
+    [space],
+  )
+  for (const { item, ...post } of posts) {
+    const source = index.get(item)
+    if (!source) continue
+    source.publications ??= []
+    source.publications.push(post)
+    if (post.count === source.log.length) source.publishedResult = true
   }
   const recent = entries
     .slice(-8)

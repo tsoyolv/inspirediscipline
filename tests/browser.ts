@@ -20,6 +20,7 @@ import { checkFriends } from './friends-browser.js'
 import { checkSupport } from './support-browser.js'
 import { checkReactions } from './reactions-browser.js'
 import { checkWithdrawal } from './withdrawal-browser.js'
+import { checkHabitPosts } from './habit-posts-browser.js'
 import { checkPractice } from './practice-browser.js'
 import { checkHabitMilestone } from './milestone-browser.js'
 import { checkDiscipline } from './discipline-browser.js'
@@ -77,6 +78,7 @@ try {
   await checkSupport(browser, snap)
   await checkReactions(browser, snap)
   await checkWithdrawal(browser, snap)
+  await checkHabitPosts(browser, snap)
   await checkRules(browser, snap)
   for (const width of [390, 320, 375, 430, 768, 1024, 1440]) {
     const mobile = width < 900

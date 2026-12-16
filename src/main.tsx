@@ -203,6 +203,7 @@ function App({
   const page = visit ? 'community' : basePage
   const [board, setBoard] = useState<CatalogFilter>()
   const [feedVersion, setFeedVersion] = useState(0)
+  const [postSource, setPostSource] = useState<Extract<Modal, { type: 'detail' }>>()
   const [modal, showModal] = useState<Modal>()
   const [formKey, setFormKey] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
@@ -261,6 +262,7 @@ function App({
   }
   function navigate(next: Page) {
     returning.current = undefined
+    setPostSource(undefined)
     setError(undefined)
     setToast(undefined)
     if (page !== next) setFilter('all')
@@ -541,11 +543,14 @@ function App({
             notify(
               a.done
                 ? 'Старт учтён у автора · +' + markDelta + ' ⚡'
-                : 'Отметка снята. Старт больше не учитывается',
+                : item.publications
+                  ? 'Отметка снята. Старт не учтён. Публикации остались'
+                  : 'Отметка снята. Старт больше не учитывается',
               marks,
             )
           } else if (a.done)
             notify(markDelta ? 'Выполнено! +' + markDelta + ' ⚡' : 'Уже выполнено', marks)
+          else if (markDelta && item?.publications) notify('Отметка снята. Публикации остались', marks)
           else notify(markDelta === 0 ? 'Отметка уже снята' : 'Отметка снята', marks)
         }
       }
@@ -621,7 +626,9 @@ function App({
       } else if (page !== 'items') navigate('items')
       saved(
         a.type === 'edit'
-          ? 'Изменения сохранены'
+          ? next.items.some((i) => i.id === a.id && i.publications)
+            ? 'Сохранено. Публикации не изменились'
+            : 'Изменения сохранены'
           : a.plan.kind === 'task'
             ? 'Задача создана'
             : 'Привычка создана',
@@ -664,7 +671,11 @@ function App({
       )
     }
     if (a.type === 'rename') saved(a.avatar ? 'Профиль сохранён' : 'Имя сохранено')
-    if (a.type === 'archive') saved(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
+    if (a.type === 'archive') {
+      if (a.archived && next.items.some((i) => i.id === a.id && i.publications))
+        saved('В архиве. Публикации остались')
+      else saved(a.archived ? 'Перенесено в архив' : 'Возвращено в план')
+    }
   }
   if (!state)
     return (
@@ -680,6 +691,7 @@ function App({
     )
 
   const item = modal && 'id' in modal ? state.items.find((i) => i.id === modal.id) : undefined
+  const linked = postSource && state.items.find((i) => i.id === postSource.id)
   const copies = new Map<string, Item>()
   if (page === 'community') {
     for (const i of state.items) if (i.inspiration) copies.set(i.inspiration.post, i)
@@ -1026,6 +1038,15 @@ function App({
         )}
         {page === 'community' && state.space !== 'demo' && (
           <Community
+            habitPosts={
+              linked && postSource
+                ? {
+                    ids: new Set(linked.publications?.map((post) => post.id)),
+                    back: () => setModal(postSource),
+                    clear: () => setPostSource(undefined),
+                  }
+                : undefined
+            }
             returningTo={modal?.type === 'publicDetails' ? modal.place?.keys[0] : undefined}
             ready={modal ? undefined : resumeBrowsing}
             key={state.space + feedVersion}
@@ -1211,6 +1232,11 @@ function App({
               item={item}
               date={modal.date}
               plan={openPlan}
+              publications={() => {
+                close()
+                showFeed()
+                setPostSource(modal)
+              }}
               edit={() => setModal({ type: 'editor', id: item.id, kind: item.kind })}
               archive={() =>
                 act(
