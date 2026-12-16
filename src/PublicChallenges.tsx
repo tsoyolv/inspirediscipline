@@ -115,12 +115,14 @@ type OpenChallenge = (id: string, source: HTMLButtonElement) => void
 
 export function PublicBoard({
   state,
+  unchecked,
   filter,
   change,
   show,
   refresh,
   create,
 }: {
+  unchecked: string[]
   state: State
   filter: CatalogFilter
   change: (filter: CatalogFilter) => void
@@ -251,12 +253,18 @@ export function PublicBoard({
                 )}
                 <div className="split roster-count">
                   <UsersRound size={17} />
-                  <span className="grow">
-                    {c.participants.length
-                      ? 'Участников · ' + c.participants.length
-                      : 'Пока без участников'}
-                  </span>
-                  {joined && <b>{joined.archived ? 'У вас в архиве' : 'Вы участвуете'}</b>}
+                  {unchecked.includes(c.id) ? (
+                    <span>Участие нужно проверить</span>
+                  ) : (
+                    <>
+                      <span className="grow">
+                        {c.participants.length
+                          ? 'Участников · ' + c.participants.length
+                          : 'Пока без участников'}
+                      </span>
+                      {joined && <b>{joined.archived ? 'У вас в архиве' : 'Вы участвуете'}</b>}
+                    </>
+                  )}
                 </div>
                 <button
                   className="secondary"

@@ -199,6 +199,46 @@
 .participation button {
   min-height: 44px;
 }
+.participation-check {
+  overflow-wrap: anywhere;
+}
+.participation-check .save-action {
+  gap: 12px;
+}
+.participation-check .primary {
+  padding: 9px 14px;
+}
+.participation-check .check-result {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--mint);
+  color: #11624e;
+}
+.check-result strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.check-result p {
+  color: var(--text);
+}
+.membership-reminder,
+.participation-check .check-result.pending {
+  color: #804512;
+  background: #fff1df;
+}
+.membership-reminder {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
 @media (max-height: 700px) {
   .sheet .public-sheet {
     gap: 10px;

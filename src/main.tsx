@@ -38,6 +38,7 @@ import { Dashboard, Library, type Filter } from './Dashboard.js'
 import { Details, Profile, Stats } from './Views.js'
 import { Challenges } from './Challenges.js'
 import { PublicDetails, PublishPreview } from './PublicChallenges.js'
+import { Participation, participationCheck, type ParticipationCheck } from './Participation.js'
 import { Community } from './Community.js'
 import { discover, fullCatalog, invitations, type CatalogFilter } from '../shared/discovery.js'
 import { DisciplineView, progressTabs } from './Discipline.js'
@@ -112,6 +113,7 @@ type Modal =
   | { type: 'challenge'; draft?: LocalChallenge }
   | { type: 'publishPublic'; draft: LocalChallenge; request: string }
   | { type: 'publicDetails'; challenge: string; place: BrowsePlace }
+  | { type: 'participation'; check: ParticipationCheck; place?: BrowsePlace }
   | { type: 'chooseResult'; date?: string }
   | {
       type: 'thanks'
@@ -138,6 +140,8 @@ function sheetTitle(modal: Modal, item: Item | undefined, space: Space) {
       return 'Проверить публикацию'
     case 'publicDetails':
       return 'Общий челлендж'
+    case 'participation':
+      return 'Участие в челлендже'
     case 'share':
       return 'Предпросмотр записи'
     case 'thanks':
@@ -215,6 +219,8 @@ function App({
   const [formKey, setFormKey] = useState(0)
   const [filter, setFilter] = useState<Filter>('all')
   const [failure, setError] = useState<Failure>()
+  const [checks, setChecks] = useState<ParticipationCheck[]>([])
+  const unchecked = checks.filter((check) => check.space === state?.space)
   // Survive navigation within this tab, but never persist private marks on the device.
   const [failedMarks, setFailedMarks] = useState<FailedMark[]>([])
   const [busy, setBusy] = useState(false)
@@ -265,6 +271,19 @@ function App({
   function setModal(next?: Modal) {
     if (next && updating.current) return
     setError(undefined)
+    if (next?.type === 'publicDetails' || next?.type === 'detail') {
+      const challenge =
+        next.type === 'detail' ? state?.items.find((i) => i.id === next.id)?.challenge : next.challenge
+      const check = unchecked.find((c) => c.challenge === challenge)
+      if (check) {
+        showModal({
+          type: 'participation',
+          check,
+          place: next.type === 'publicDetails' ? next.place : undefined,
+        })
+        return
+      }
+    }
     showModal(next)
   }
   function navigate(next: Page) {
@@ -327,7 +346,11 @@ function App({
         : undefined,
     )
   }
+  function confirmParticipation(owner: Space) {
+    setChecks((all) => (all.some((c) => c.space === owner) ? all.filter((c) => c.space !== owner) : all))
+  }
   function showState(current: Snapshot, switching = false) {
+    confirmParticipation(current.space)
     snapshot.current = current
     const old = lastDay.current
     lastDay.current = current.today
@@ -371,7 +394,7 @@ function App({
         if (!switching && current.today === snapshot.current?.today)
           anchor.current = visibleRow(snapshot.current.items, current.items)
         showState(current, switching)
-      }
+      } else confirmParticipation(current.space) // A 304 also confirms an unchanged roster.
       // A successful background read does not confirm a failed save.
       setError((prev) => {
         if (prev?.refresh) return undefined
@@ -587,6 +610,19 @@ function App({
       }
       const form = modal?.type === 'editor' || modal?.type === 'challenge' || modal?.type === 'profile'
       const remaining = queue.current
+      const check = participationCheck(state, remaining[0]?.action, e instanceof ConnectionError)
+      if (check) {
+        setChecks((all) => [
+          ...all.filter((c) => c.space !== check.space || c.challenge !== check.challenge),
+          check,
+        ])
+        showModal({
+          type: 'participation',
+          check,
+          place: modal?.type === 'publicDetails' ? modal.place : undefined,
+        })
+        return
+      }
       let message = (e as Error).message
       if (e instanceof ConnectionError && remaining[0]?.action.type === 'mark') {
         const owner = space.current
@@ -724,9 +760,15 @@ function App({
     open: (i: Item) => {
       let selectedDay = page === 'day' ? date : state.today
       if (i.kind === 'task') selectedDay = i.date
-      else if ((page === 'challenges' || modal?.type === 'publicDetails') && finished(i))
+      else if (
+        (page === 'challenges' || modal?.type === 'publicDetails' || modal?.type === 'participation') &&
+        finished(i)
+      )
         selectedDay = i.log.at(-1)!.date
-      else if ((page === 'challenges' || modal?.type === 'publicDetails') && periodEnded(i, state.today))
+      else if (
+        (page === 'challenges' || modal?.type === 'publicDetails' || modal?.type === 'participation') &&
+        periodEnded(i, state.today)
+      )
         selectedDay = lastChallengeDay(i)
       setModal({ type: 'detail', id: i.id, date: selectedDay })
     },
@@ -831,7 +873,8 @@ function App({
   )
   const saveFailure = error?.save && alert
   const close = () => {
-    if (modal?.type === 'publicDetails') returning.current = modal.place
+    if (modal?.type === 'publicDetails' || modal?.type === 'participation')
+      returning.current = modal.place
     setModal(undefined)
   }
   const openPlan = (day: string, rowId?: string) => {
@@ -989,6 +1032,20 @@ function App({
           </div>
         )}
         {!modal && alert}
+        {!modal &&
+          unchecked.map((check) => (
+            <button
+              key={check.challenge}
+              className="membership-reminder"
+              disabled={busy}
+              onClick={() => {
+                setModal({ type: 'participation', check })
+                load()
+              }}
+            >
+              Проверить участие · {check.title}
+            </button>
+          ))}
         {day && (
           <Dashboard
             key={state.space}
@@ -1020,6 +1077,7 @@ function App({
           <div hidden={!!visit}>
             <Challenges
               {...actions}
+              unchecked={unchecked.map((c) => c.challenge)}
               act={act}
               board={board}
               selectBoard={setBoard}
@@ -1123,7 +1181,21 @@ function App({
           close={close}
           key={modal.type + formKey}
         >
-          {!saveFailure && alert}
+          {!saveFailure && (modal.type !== 'participation' || !unchecked.includes(modal.check)) && alert}
+          {modal.type === 'participation' && (
+            <Participation
+              check={modal.check}
+              state={state}
+              pending={unchecked.includes(modal.check)}
+              failed={!!error?.refresh}
+              refresh={() => load()}
+              open={actions.open}
+              close={close}
+              conditions={() =>
+                setModal({ type: 'publicDetails', challenge: modal.check.challenge, place: modal.place })
+              }
+            />
+          )}
           {modal.type === 'editor' && (
             <Editor
               mode="plan"

@@ -28,7 +28,9 @@ export function Challenges({
   preview,
   show,
   refresh,
+  unchecked,
 }: Actions & {
+  unchecked: string[]
   act: (a: Action) => void
   editDraft: (draft?: LocalChallenge) => void
   board?: CatalogFilter
@@ -134,6 +136,7 @@ export function Challenges({
       )}
       {board && state.space !== 'demo' ? (
         <PublicBoard
+          unchecked={unchecked}
           state={state}
           filter={board}
           change={selectBoard}
