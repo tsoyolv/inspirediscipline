@@ -96,6 +96,12 @@ export function readPhoneLink() {
 // opens the same personal plan as the Mac, even if the Mac is showing examples.
 // An explicit choice still survives re-login in this tab.
 export const socialDemo = import.meta.env.MODE === 'social-demo'
+export const installationName = socialDemo
+  ? 'Временное демо'
+  : import.meta.env.MODE === 'trial'
+    ? 'Тест с друзьями'
+    : undefined
+if (installationName) document.title = installationName + ' · Discipline'
 const chosen =
   storage('sessionStorage', 'space') ??
   storage('localStorage', 'space') ??

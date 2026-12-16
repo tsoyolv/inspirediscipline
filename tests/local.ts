@@ -1,18 +1,26 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
+import { installation } from '../server/installation.js'
 import { phoneAddresses } from '../server/network.js'
 
 // Smoke check for a running installation. Never issue or consume an invitation.
-const socialDemo = process.argv.includes('--social-demo')
-const port = socialDemo ? 4318 : Number(process.env.PORT ?? 4317)
+const { socialDemo, preview, port, root } = installation(process.argv)
 const local = 'http://127.0.0.1:' + port
-const html = await readFile(socialDemo ? '.data/social-web/index.html' : 'dist/web/index.html', 'utf8')
+const html = await readFile(root + '/index.html', 'utf8')
 const get = (url: string) => fetch(url, { signal: AbortSignal.timeout(6000), redirect: 'error' })
 const matchesBuild = async (origin: string) => {
   const res = await get(origin + '/')
   assert.equal(res.status, 200)
-  assert.ok((await res.text()) === html, 'Страница и сборка dist различаются')
+  assert.ok((await res.text()) === html, 'Страница и сборка различаются')
+  for (const [, file] of html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)) {
+    const response = await get(origin + file)
+    assert.equal(response.status, 200)
+    assert.ok(
+      Buffer.from(await response.arrayBuffer()).equals(await readFile(root + file)),
+      'Версия файла отличается от сборки',
+    )
+  }
 }
 await matchesBuild(local)
 const directory = await get(local + '/api/phone')
@@ -40,9 +48,16 @@ try {
     })
     page.on('pageerror', () => unexpected.push('pageerror'))
     await page.goto(origin)
+    if (preview) {
+      await page.waitForFunction(
+        (label) => document.title.includes(label),
+        socialDemo ? 'Временное демо' : 'Тест с друзьями',
+      )
+    }
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     if (mobile) {
       await page.getByRole('heading', { name: 'Вход по QR-коду' }).waitFor()
+      if (preview) await page.locator('.installation-note').waitFor()
       assert.equal(await page.locator('.shell').count(), 0)
     } else {
       await button('Открыть на телефоне').click()
@@ -51,6 +66,7 @@ try {
       if (socialDemo) assert.ok((await recipient.locator('option').count()) >= 21)
       await button('Получить QR-код').waitFor()
       await recipient.selectOption('new')
+      if (preview) await page.getByRole('dialog').locator('.installation-note').waitFor()
       assert.ok(await button('Создать приглашение').isDisabled())
       assert.equal(await page.locator('.qr svg').count(), 0)
       await button('Закрыть').click()

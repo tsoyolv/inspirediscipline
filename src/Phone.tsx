@@ -3,8 +3,10 @@ import { QRCodeSVG } from 'qrcode.react'
 import { CheckCircle2, ChevronDown, Clock3, QrCode, UserPlus } from 'lucide-react'
 import type { Invitation, InviteOutcome, Profile, Session } from '../shared/model.js'
 import { call, OfflineError, requestId } from './api.js'
+import { InstallationNote } from './ui.js'
 import {
   notifySignOut,
+  socialDemo,
   shortId,
   readPhoneLink,
   storedSession,
@@ -135,6 +137,7 @@ export function Phone({ demoOwner, close }: { demoOwner?: string; close: () => v
         }
       }}
     >
+      {!visible && !ended && <InstallationNote />}
       {(error || unavailable) && <p role="alert">{error || unavailable}</p>}
       {!directory ? (
         unavailable ? (
@@ -201,7 +204,7 @@ export function Phone({ demoOwner, close }: { demoOwner?: string; close: () => v
             <p>
               {choice === 'personal'
                 ? demoOwner
-                  ? 'Код откроет этот же демопрофиль на телефоне. Чтобы увидеть ленту глазами друга, выберите другое имя в списке.'
+                  ? 'Код откроет демопрофиль владельца. Чтобы увидеть ленту глазами друга, выберите другое имя в списке.'
                   : 'Этот код даёт доступ к вашему личному плану, даже если на Mac открыто демо. Для друга выберите «Новый пользователь».'
                 : creating
                   ? 'После входа имя увидят участники сообщества, а вы станете друзьями. Личный план останется приватным. Для повторного входа выберите имя в списке.'
@@ -323,7 +326,9 @@ export function PhoneLogin({ children }: LoginProps) {
         lock(false)
       } else {
         change()
-        setMessage('Вы вышли из профиля. Дела и прогресс сохранены.')
+        setMessage(
+          socialDemo ? 'Вы вышли из профиля.' : 'Вы вышли из профиля. Дела и прогресс сохранены.',
+        )
       }
     } catch (e) {
       if (n !== sequence.current) return
@@ -376,6 +381,7 @@ export function PhoneLogin({ children }: LoginProps) {
         <div className="loading sign-in">
           <img src="/mark.svg" width={60} alt="Discipline" />
           <h1>{busy || (retry === 'logout' ? 'Выход из профиля' : 'Вход по QR-коду')}</h1>
+          {!busy && !retry && <InstallationNote />}
           {message && (
             <p id="access-message" role={retry || pending.current ? 'alert' : 'status'}>
               {message}

@@ -70,7 +70,15 @@ import {
   type BrowsePlace,
   type Highlight,
 } from './ui.js'
-import { local, openChannel, ownerSpace, rememberSpace, socialDemo, watchForeground } from './session.js'
+import {
+  installationName,
+  local,
+  openChannel,
+  ownerSpace,
+  rememberSpace,
+  socialDemo,
+  watchForeground,
+} from './session.js'
 import {
   ConnectionError,
   PhoneAccessError,
@@ -931,7 +939,7 @@ function App({
       <aside>
         <button className="brand desktop-only" onClick={() => navigate('day')}>
           <img src="/mark.svg" alt="" />
-          Discipline
+          <span>Discipline{installationName && <small>{installationName}</small>}</span>
         </button>
         <nav aria-label="Разделы">
           {link('day')}
@@ -1045,7 +1053,7 @@ function App({
         {demoFeed && (
           <div className="demo-community">
             <span>
-              Демо · <bdi>{state.name}</bdi>
+              {installationName} · <bdi>{state.name}</bdi>
             </span>
             <button className="text-button" onClick={() => navigate('community')}>
               <UsersRound size={18} /> Лента друзей <ChevronRight size={16} />
@@ -1295,7 +1303,13 @@ function App({
           {modal.type === 'phone' && (
             <Phone
               close={close}
-              demoOwner={socialDemo && state.space === 'personal' ? state.name : undefined}
+              demoOwner={
+                socialDemo
+                  ? state.space === 'personal'
+                    ? state.name
+                    : 'Демопрофиль владельца'
+                  : undefined
+              }
             />
           )}
           {modal.type === 'thanks' && (

@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { chromium, webkit, type Browser, type Page, type Route } from 'playwright-core'
 import { connect, initialize } from '../server/db.js'
 import { createApp } from '../server/http.js'
+import { installation } from '../server/installation.js'
 import { phoneAddresses } from '../server/network.js'
 import { istanbulDate, shift } from '../shared/model.js'
 
@@ -53,8 +54,10 @@ async function start(
   const db = await connect(dir)
   const links: string[] = []
   const today = typeof day === 'string' ? () => day : day
-  const desktop = createApp(db, { links }, today, 'test-results/web')
-  const mobile = createApp(db, { phone: { address } }, today, 'test-results/web')
+  // Only the static files change. Invitations always belong to this temporary database.
+  const root = process.argv.includes('--preview') ? installation(['--preview']).root : 'test-results/web'
+  const desktop = createApp(db, { links }, today, root)
+  const mobile = createApp(db, { phone: { address } }, today, root)
   async function close() {
     await Promise.all([desktop.stop(), mobile.stop()])
     await db.close()

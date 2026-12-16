@@ -41,6 +41,21 @@ import {
   type SymbolName,
 } from '../shared/model.js'
 import { returnStatus } from '../shared/progress.js'
+import { installationName, socialDemo } from './session.js'
+
+export function InstallationNote() {
+  if (!installationName) return null
+  return (
+    <div className={socialDemo ? 'installation-note temporary' : 'installation-note'}>
+      <strong>{installationName}</strong>
+      <span>
+        {socialDemo
+          ? 'После остановки демо новые профили и изменения исчезнут.'
+          : 'Планы и профили сохраняются на Mac отдельно от основной версии.'}
+      </span>
+    </div>
+  )
+}
 
 const icons = {
   water: [GlassWater, 'blue', 'Вода'],

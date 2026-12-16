@@ -44,6 +44,7 @@ import {
   formatDay,
   formatPlanDate,
   Icon,
+  InstallationNote,
   pointLabel,
   Points,
   repeatLabel,
@@ -52,7 +53,7 @@ import {
 } from './ui.js'
 import type { Actions } from './Dashboard.js'
 import { requestId } from './api.js'
-import { shortId } from './session.js'
+import { shortId, socialDemo } from './session.js'
 import { StartSharing } from './Feed.js'
 import { personalRecord, practiceSummary, returnStatus } from '../shared/progress.js'
 import { HabitProgress, Milestones, Practice, type ProgressActions } from './Practice.js'
@@ -531,11 +532,12 @@ export function Profile({
         save({ type: 'rename', name, previous, avatar: change }, id)
       }}
     >
+      <InstallationNote />
       {demo && (
         <>
           <p>
-            Здесь примеры дел и отметок. Ваши привычки и лента друзей доступны в личном плане. Оба плана
-            сохранятся на Mac.
+            Здесь примеры дел и отметок. Ваши привычки и лента друзей доступны в личном плане.
+            {!socialDemo && ' Оба плана сохранятся на Mac.'}
           </p>
           <button
             type="button"
@@ -625,7 +627,9 @@ export function Profile({
         <>
           <hr />
           <p>
-            Личный план хранится на Mac отдельно от демопрофиля. При переключении оба плана сохранятся.
+            {socialDemo
+              ? 'Можно переключиться на примеры дел без ленты друзей.'
+              : 'Личный план хранится на Mac отдельно от демопрофиля. При переключении оба плана сохранятся.'}
           </p>
           <button
             type="button"
@@ -641,7 +645,8 @@ export function Profile({
         <>
           <hr />
           <small>
-            Дела и прогресс сохранятся на Mac. Для нового входа понадобится другой QR-код этого профиля.
+            {!socialDemo && 'Дела и прогресс сохранятся на Mac. '}Для нового входа понадобится другой
+            QR-код этого профиля.
           </small>
           <button type="button" className="secondary" disabled={busy} onClick={logout}>
             <LogOut size={18} /> Выйти

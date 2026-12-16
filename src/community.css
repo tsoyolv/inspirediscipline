@@ -19,7 +19,7 @@
   }
 }
 /* A narrow Mac window also has the QR button next to the profile. */
-@media (min-width: 366px) and (max-width: 419px) {
+@media (max-width: 419px) {
   .community-open:has(+ .round) svg {
     display: none;
   }

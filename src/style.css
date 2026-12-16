@@ -1248,6 +1248,20 @@ input::-webkit-date-and-time-value {
   background: #ecf0ee;
   color: var(--text);
 }
+.installation-note {
+  display: grid;
+  gap: 3px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--mint);
+  color: #11624e;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.installation-note.temporary {
+  color: #804512;
+  background: #fff1df;
+}
 .qr {
   display: grid;
   place-items: center;
@@ -1469,9 +1483,6 @@ main > .alert {
   .sheet input {
     padding: 0 6px;
   }
-  .mobile-profile .round {
-    display: none;
-  }
 }
 @media (min-width: 530px) and (min-height: 500px), (min-width: 1100px) {
   .hero {
@@ -1612,6 +1623,12 @@ main > .alert {
   }
   .brand img {
     width: 36px;
+  }
+  .brand small {
+    font-weight: 720;
+    color: var(--primary);
+    letter-spacing: 0;
+    text-align: left;
   }
   nav {
     display: flex;
